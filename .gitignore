@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets and local env (never commit)
+.env
+.env.*
+*.pem
+*.key
+credentials*
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars.local
+.terraform.lock.hcl.bak
+
+# Databricks
+.databricks/
+
+# Local generated data
+data/
+*.parquet
+*.csv
+!tests/**/fixtures/*.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Private working notes: the whole docs/ folder stays local, never pushed
+docs/
+CLAUDE.md
+.claude/
+
+# Office lock/temp files
+~$*
