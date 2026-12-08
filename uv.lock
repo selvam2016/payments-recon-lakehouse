@@ -82,12 +82,12 @@ wheels = [
 
 [[package]]
 name = "pyspark"
-version = "3.5.2"
+version = "3.5.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "py4j" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/31/12/461c29d25f91c246842fb09e9cfb21ab82a9ab8ea8dd35667cc8b708f715/pyspark-3.5.2.tar.gz", hash = "sha256:bbb36eba09fa24e86e0923d7e7a986041b90c714e11c6aa976f9791fe9edde5e", size = 317276210, upload-time = "2024-08-12T14:57:56.062Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/b3/fa1d39278276c100ce77856abd1b55f9f2d5f6d763bf712acb4d5db9236a/pyspark-3.5.10.tar.gz", hash = "sha256:a1c89c22bd4ed5954441aa4bfc83227ba6a483a4b216785ee90d02e2a2b57017", size = 317942231, upload-time = "2026-11-22T22:10:43.698Z" }
 
 [[package]]
 name = "pytest"
@@ -145,7 +145,7 @@ requires-dist = [{ name = "pyyaml", specifier = ">=6.0" }]
 [package.metadata.requires-dev]
 dev = [
     { name = "chispa", specifier = ">=0.10" },
-    { name = "pyspark", specifier = "==3.5.2" },
+    { name = "pyspark", specifier = ">=3.5.10,<3.6" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "ruff", specifier = ">=0.8" },
 ]

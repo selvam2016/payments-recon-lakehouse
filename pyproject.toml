@@ -12,9 +12,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    # Pinned to the Spark version in Databricks Runtime 16.4 LTS (Python 3.12),
-    # so local tests run against the same Spark the jobs run on.
-    "pyspark==3.5.2",
+    # Same Spark line (3.5) as Databricks Runtime 16.4 LTS, so local tests use the
+    # same API the jobs run on. Not 3.5.2 exactly: the Python worker crashes on
+    # Windows up to at least 3.5.3, fixed in later 3.5 patches.
+    "pyspark>=3.5.10,<3.6",
     "chispa>=0.10",
     "pytest>=8.0",
     "ruff>=0.8",
@@ -35,6 +36,8 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 # E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, N naming, SIM simplify
 select = ["E", "W", "F", "I", "B", "UP", "N", "SIM"]
+# `functions as F` is the standard PySpark alias; renaming it would confuse readers
+ignore = ["N812"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
