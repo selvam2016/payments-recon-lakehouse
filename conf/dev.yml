@@ -1,0 +1,19 @@
+# Dev environment. Same keys as prod.yml, only the values change.
+# Bucket names and catalog are placeholders until Terraform creates them in step 2.
+env: dev
+aws_region: ap-south-1
+
+storage:
+  landing_bucket: payflow-dev-landing    # gateway JSON + bank CSV drops
+  lake_bucket: payflow-dev-lake          # Delta tables (bronze/silver/gold)
+  checkpoint_prefix: _checkpoints        # Auto Loader checkpoints under lake_bucket
+
+catalog: payflow_dev
+schemas:
+  bronze: bronze
+  silver: silver
+  gold: gold
+  ops: ops
+
+recon:
+  settlement_grace_days: 3               # bank files can land up to 3 days late

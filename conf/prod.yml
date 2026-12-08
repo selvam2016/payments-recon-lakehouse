@@ -1,0 +1,19 @@
+# Prod environment. Same keys as dev.yml, only the values change.
+# Bucket names and catalog are placeholders until Terraform creates them in step 2.
+env: prod
+aws_region: ap-south-1
+
+storage:
+  landing_bucket: payflow-prod-landing
+  lake_bucket: payflow-prod-lake
+  checkpoint_prefix: _checkpoints
+
+catalog: payflow_prod
+schemas:
+  bronze: bronze
+  silver: silver
+  gold: gold
+  ops: ops
+
+recon:
+  settlement_grace_days: 3
