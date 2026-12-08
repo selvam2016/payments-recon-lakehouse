@@ -14,7 +14,7 @@ dependencies = [
 dev = [
     # Same Spark line (3.5) as Databricks Runtime 16.4 LTS, so local tests use the
     # same API the jobs run on. Not 3.5.2 exactly: the Python worker crashes on
-    # Windows up to at least 3.5.3, fixed in later 3.5 patches.
+    # Windows in 3.5.2-3.5.5 (tested), works in 3.5.10.
     "pyspark>=3.5.10,<3.6",
     "chispa>=0.10",
     "pytest>=8.0",
