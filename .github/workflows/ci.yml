@@ -5,8 +5,9 @@ on:
     branches: [main]
   pull_request:
 
-# Lint and unit tests only, no cloud access yet. AWS/Databricks deploy steps
-# come in step 10 and will use OIDC, not stored keys.
+# Lint and unit tests only. CI holds no Databricks credentials: bundles are
+# deployed from my laptop with my own login, so no token sits in GitHub secrets.
+# Standard ubuntu-latest runners are free for public repos.
 permissions:
   contents: read
 
@@ -17,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Local Spark needs a JVM; 17 is what Spark 3.5 and the Databricks runtime use
+      # Local Spark needs a JVM; Spark 4.0 requires Java 17 or newer
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
