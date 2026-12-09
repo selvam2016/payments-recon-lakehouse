@@ -1,6 +1,6 @@
 """Load per-environment settings from conf/<env>.yml.
 
-Every bucket, catalog and schema name comes from here, so the same code runs in
+Every catalog, schema and volume path comes from here, so the same code runs in
 dev and prod and the only difference between them is one YAML file.
 """
 
@@ -13,7 +13,7 @@ VALID_ENVS = ("dev", "prod")
 
 # Top-level keys every env file must have. Checked at load time so a typo in
 # prod.yml fails the job at startup, not halfway through a write.
-REQUIRED_KEYS = ("env", "aws_region", "storage", "catalog", "schemas", "recon")
+REQUIRED_KEYS = ("env", "catalog", "schemas", "storage", "recon")
 
 # src/recon/utils/config.py -> repo root is three levels above the package dir
 DEFAULT_CONF_DIR = Path(__file__).resolve().parents[3] / "conf"
@@ -33,6 +33,12 @@ def load_config(env: str, conf_dir: Path | None = None) -> dict[str, Any]:
     # Guard against loading prod.yml while thinking it's dev (copy-paste mistake)
     if cfg["env"] != env:
         raise ValueError(f"{path.name} says env={cfg['env']!r}, expected {env!r}")
+    # Volumes belong to a catalog. A dev path pointing into payflow_prod would let
+    # a dev run write prod files, so every storage path must sit under this env's catalog.
+    prefix = f"/Volumes/{cfg['catalog']}/"
+    wrong = {k: v for k, v in cfg["storage"].items() if not v.startswith(prefix)}
+    if wrong:
+        raise ValueError(f"{path.name}: storage paths outside {prefix}: {wrong}")
     return cfg
 
 

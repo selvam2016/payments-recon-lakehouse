@@ -15,16 +15,9 @@ build/
 *.key
 credentials*
 
-# Terraform
-.terraform/
-*.tfstate
-*.tfstate.*
-crash.log
-*.tfvars.local
-.terraform.lock.hcl.bak
-
-# Databricks
+# Databricks (bundle state and local CLI cache)
 .databricks/
+.databrickscfg
 
 # Local generated data
 data/

@@ -4,18 +4,18 @@ version = "0.1.0"
 description = "Daily payments reconciliation lakehouse for PayFlow (gateway vs bank settlement vs ledger)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-# Only what the job needs at runtime. Spark itself comes from the Databricks
-# runtime, so pyspark is a dev dependency, not a runtime one.
+# Only what the job needs at runtime. Spark itself comes from Databricks
+# serverless compute, so pyspark is a dev dependency, not a runtime one.
 dependencies = [
     "pyyaml>=6.0",
 ]
 
 [dependency-groups]
 dev = [
-    # Same Spark line (3.5) as Databricks Runtime 16.4 LTS, so local tests use the
-    # same API the jobs run on. Not 3.5.2 exactly: the Python worker crashes on
-    # Windows in 3.5.2-3.5.5 (tested), works in 3.5.10.
-    "pyspark>=3.5.10,<3.6",
+    # Same Spark line (4.0) as serverless environment version 4, where the jobs
+    # run (Python 3.12, Databricks Connect 17.3). Spark 4 has ANSI mode on by
+    # default, so bad casts fail locally the same way they fail on Databricks.
+    "pyspark>=4.0.5,<4.1",
     "chispa>=0.10",
     "pytest>=8.0",
     "ruff>=0.8",
