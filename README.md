@@ -40,7 +40,9 @@ uv run pytest
 
 ## Deploying
 
-Everything in the workspace comes from the bundle: catalog `payflow_<env>`, schemas landing/bronze/silver/gold/ops, and two volumes (`landing.files` for uploads, `ops.checkpoints` for Auto Loader). I deploy from my laptop with my own login; no token is stored anywhere.
+One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).
+
+Everything inside them comes from the bundle: schemas landing/bronze/silver/gold/ops, two volumes (`landing.files` for uploads, `ops.checkpoints` for Auto Loader) and the jobs. I deploy from my laptop with my own login; no token is stored anywhere.
 
 ```
 databricks auth login --host https://<workspace-url> --profile payflow

@@ -1,6 +1,7 @@
 # Databricks Asset Bundle for the PayFlow reconciliation lakehouse.
-# Everything in the workspace (catalog, schemas, volumes, jobs) is defined here
-# and in resources/, and deployed from my laptop with my own OAuth login:
+# Schemas, volumes and jobs are defined here and in resources/ (the catalog is
+# created once in the UI, see resources/catalog.yml), and deployed from my
+# laptop with my own OAuth login:
 #   databricks bundle deploy -t dev -p payflow
 # The workspace URL comes from the CLI profile, so it isn't in the repo.
 bundle:
