@@ -53,6 +53,7 @@ databricks bundle deploy -t dev -p payflow
 Smoke test (upload a sample file, run the job, run it again and check the row count doesn't change):
 
 ```
+databricks fs mkdir dbfs:/Volumes/payflow_dev/landing/files/_smoke -p payflow
 databricks fs cp tests/fixtures/smoke/gateway_smoke_1.json dbfs:/Volumes/payflow_dev/landing/files/_smoke/gateway_smoke_1.json -p payflow
 databricks bundle run smoke_job -t dev -p payflow
 ```
