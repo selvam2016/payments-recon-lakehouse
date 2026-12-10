@@ -1,0 +1,3 @@
+{"txn_id": "SMK-0001", "merchant_id": "M001", "amount": 499.00, "currency": "INR", "status": "AUTHORIZED", "event_ts": "2026-12-01T09:15:02Z"}
+{"txn_id": "SMK-0002", "merchant_id": "M002", "amount": 1250.50, "currency": "INR", "status": "AUTHORIZED", "event_ts": "2026-12-01T09:16:47Z"}
+{"txn_id": "SMK-0003", "merchant_id": "M001", "amount": 75.25, "currency": "INR", "status": "AUTHORIZED", "event_ts": "2026-12-01T09:20:10Z"}
