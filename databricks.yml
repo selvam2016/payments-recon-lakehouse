@@ -1,0 +1,38 @@
+# Databricks Asset Bundle for the PayFlow reconciliation lakehouse.
+# Everything in the workspace (catalog, schemas, volumes, jobs) is defined here
+# and in resources/, and deployed from my laptop with my own OAuth login:
+#   databricks bundle deploy -t dev -p payflow
+# The workspace URL comes from the CLI profile, so it isn't in the repo.
+bundle:
+  name: payments-recon-lakehouse
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for the target. Must match `catalog` in conf/<target>.yml (a unit test checks this).
+
+# The package is built as a wheel and installed on serverless compute, so jobs
+# import recon.* the same way the tests do.
+artifacts:
+  recon_wheel:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+targets:
+  dev:
+    default: true
+    variables:
+      catalog: payflow_dev
+    presets:
+      # Adds a timestamp to the wheel version on every deploy. Without it the
+      # serverless environment can keep an older wheel with the same version.
+      artifacts_dynamic_version: true
+
+  prod:
+    variables:
+      catalog: payflow_prod
+    presets:
+      artifacts_dynamic_version: true
