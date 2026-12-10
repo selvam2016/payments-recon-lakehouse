@@ -24,7 +24,8 @@ conf/        dev.yml, prod.yml (catalog, schemas, volume paths per environment)
 tests/       unit tests (pytest + chispa, local Spark)
 generator/   synthetic data generator
 notebooks/   thin entry points that call src/recon
-resources/   Databricks Asset Bundle job definitions
+resources/   Databricks Asset Bundle: catalog, schemas, volumes, jobs
+databricks.yml  bundle root with dev and prod targets
 ```
 
 ## Running the tests
@@ -35,6 +36,23 @@ Needs Python 3.12 (via uv) and Java 17.
 uv sync
 uv run ruff check .
 uv run pytest
+```
+
+## Deploying
+
+Everything in the workspace comes from the bundle: catalog `payflow_<env>`, schemas landing/bronze/silver/gold/ops, and two volumes (`landing.files` for uploads, `ops.checkpoints` for Auto Loader). I deploy from my laptop with my own login; no token is stored anywhere.
+
+```
+databricks auth login --host https://<workspace-url> --profile payflow
+databricks bundle validate -t dev -p payflow
+databricks bundle deploy -t dev -p payflow
+```
+
+Smoke test (upload a sample file, run the job, run it again and check the row count doesn't change):
+
+```
+databricks fs cp tests/fixtures/smoke/gateway_smoke_1.json dbfs:/Volumes/payflow_dev/landing/files/_smoke/gateway_smoke_1.json -p payflow
+databricks bundle run smoke_job -t dev -p payflow
 ```
 
 ## Why Databricks Free Edition
