@@ -1,0 +1,43 @@
+# Schemas and volumes for one environment (payflow_dev or payflow_prod). Names
+# here must match conf/<env>.yml; tests/unit/test_bundle.py fails if they drift.
+#
+# The catalog itself is not in the bundle. Free Edition uses Default Storage, and
+# the catalogs API refuses to create a catalog without a storage location
+# (400 INVALID_STATE), so I create payflow_dev and payflow_prod once in Catalog
+# Explorer. Side benefit: `bundle destroy` can never drop a whole catalog.
+resources:
+  schemas:
+    landing:
+      catalog_name: ${var.catalog}
+      name: landing
+      comment: Raw files as uploaded (gateway JSON, settlement CSV, ledger change files)
+    bronze:
+      catalog_name: ${var.catalog}
+      name: bronze
+      comment: Raw records loaded by Auto Loader, append only, with ingest metadata
+    silver:
+      catalog_name: ${var.catalog}
+      name: silver
+      comment: Typed, deduplicated, ledger changes applied, SCD2 merchant dimension
+    gold:
+      catalog_name: ${var.catalog}
+      name: gold
+      comment: Star schema and reconciliation results read by finance
+    ops:
+      catalog_name: ${var.catalog}
+      name: ops
+      comment: Run log, data quality results and Auto Loader checkpoints
+
+  volumes:
+    landing_files:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.landing.name}
+      name: files
+      volume_type: MANAGED
+      comment: Upload target for source files, one folder per source
+    checkpoints:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.ops.name}
+      name: checkpoints
+      volume_type: MANAGED
+      comment: Auto Loader checkpoints and schema tracking. Deleting a folder here makes that stream reload every file.

@@ -45,3 +45,14 @@ def load_config(env: str, conf_dir: Path | None = None) -> dict[str, Any]:
 def table_name(cfg: dict[str, Any], layer: str, table: str) -> str:
     """Three-part Unity Catalog name, e.g. payflow_dev.silver.dim_merchant."""
     return f"{cfg['catalog']}.{cfg['schemas'][layer]}.{table}"
+
+
+def landing_path(cfg: dict[str, Any], source: str) -> str:
+    """Folder in the landing volume for one source, e.g. .../landing/files/gateway."""
+    return f"{cfg['storage']['landing_volume']}/{source}"
+
+
+def checkpoint_path(cfg: dict[str, Any], stream: str) -> str:
+    """Checkpoint folder for one Auto Loader stream. One folder per stream: two
+    streams sharing a checkpoint would each skip files the other already read."""
+    return f"{cfg['storage']['checkpoint_volume']}/{stream}"
