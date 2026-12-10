@@ -1,12 +1,17 @@
 # Step 2 smoke job: one task on serverless compute (environment version 4,
 # Python 3.12, Spark 4.0) that reads the _smoke folder with Auto Loader.
-# No schedule: I run it by hand with `databricks bundle run smoke_job`.
+# I run it by hand with `databricks bundle run smoke_job`. The schedule is only
+# here to prove Free Edition accepts one; it stays paused.
 resources:
   jobs:
     smoke_job:
       name: payflow-smoke-${bundle.target}
       description: Auto Loader from the landing volume into ops.smoke_autoloader
       max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"   # 06:00 daily
+        timezone_id: Asia/Kolkata
+        pause_status: PAUSED
       email_notifications:
         on_failure:
           - ${workspace.current_user.userName}
