@@ -26,3 +26,10 @@ late_settlement:
 
 merchant_changes_per_week: 3  # name, MCC or bank account changes (SCD2 source)
 schema_change_day: 15         # gateway adds a "channel" field from this day of the run
+
+# Ledger change files (DMS shape), one per day from day 2. Averages per day.
+# After every change is applied in commit order, the ledger matches the ground truth.
+ledger_changes:
+  status_updates: 20      # an earlier booking moves BOOKED -> POSTED
+  amount_corrections: 5   # booked with a wrong amount, corrected the same evening
+  double_bookings: 5      # booked twice; the extra entry is deleted the next day
