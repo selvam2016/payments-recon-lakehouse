@@ -19,6 +19,7 @@ dev = [
     "chispa>=0.10",
     "pytest>=8.0",
     "ruff>=0.8",
+    "delta-spark>=4.0,<4.1",
 ]
 # Synthetic data generator (generator/). Runs on my laptop only, so these never
 # go into the wheel that runs on Databricks.
