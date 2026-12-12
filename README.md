@@ -38,6 +38,8 @@ uv run ruff check .
 uv run pytest
 ```
 
+The silver MERGE tests need Delta tables, and local Spark on Windows can't write files without Hadoop's `winutils.exe`, so on Windows they're skipped and CI (Linux) runs them. The DataFrame logic behind each MERGE is tested on both.
+
 ## Generating data
 
 The three sources are synthetic. `generator/` writes them on my laptop with known problems mixed in, plus a ground-truth file that says what the recon should conclude for every transaction. That file is how I measure the recon later: without it I could only say the pipeline ran, not that it got the answers right.
@@ -133,6 +135,28 @@ Bad rows are kept, not dropped. A row gets a `_quarantine_reason` when a value d
 
 When a source adds a column (the gateway's `channel` from day 15), Auto Loader records the new schema and stops the stream on purpose. The task retries once and carries on with the new column; the Delta table takes it through `mergeSchema`.
 
+## Silver
+
+Silver is one clean version of every record. Each table reads its bronze table as a stream with `availableNow`, so a run only sees bronze rows it hasn't processed, and writes each micro-batch with a Delta MERGE.
+
+| Table | Grain |
+| --- | --- |
+| `silver.transactions` | one row per gateway transaction (`txn_id`), resent copies collapsed |
+| `silver.settlement` | one row per bank settlement line (`settlement_id`) |
+| `silver.ledger` | one row per ledger entry (`entry_id`), latest state, deletes kept as `is_deleted` |
+| `silver.dim_merchant` | one row per merchant per version (SCD2), one `is_current` row per merchant |
+
+Every MERGE has a condition, so running a batch twice changes nothing. That matters because a retry or a lost checkpoint replays bronze rows:
+
+- **transactions**: the gateway resends a payment when it gets no acknowledgement, and the resend can land in a later file. I keep the first copy and store `received_count`. The count is recounted from all of bronze for every transaction in the batch, not added to, so a replay can't inflate it. Gold reads `received_count > 1` as a duplicate.
+- **ledger**: a change file can hold an insert, a correction and a posting for one entry. MERGE fails with "multiple source rows matched" if two source rows hit one target row, so I first keep the last change per entry by `commit_ts`. The MERGE only applies it if it's newer than the stored `commit_ts`. Deletes stay as tombstones (`is_deleted = true` with their `commit_ts`), so an older change arriving late can't bring a deleted entry back. A hard delete would forget that the entry ever existed.
+- **dim_merchant**: one snapshot date at a time, oldest first, in a single MERGE per date. The source is staged twice: keyed rows close the current version when the hash of the tracked columns differs, and null-keyed rows (which never match) insert the new version. Closing and inserting as two statements could leave a merchant with no current row if the second failed. `valid_to` is exclusive, so a transaction on day D joins the version where `valid_from <= D < valid_to`.
+- **settlement**: if the bank resends a file, the line loaded last wins.
+
+`ops.job_run` gets rows in and out per task from the Delta table history (`numSourceRows`, rows inserted/updated/deleted). The foreachBatch function runs on the cluster, away from the notebook, so counters it updates in Python never come back.
+
+I didn't use Lakeflow Declarative Pipelines (`APPLY CHANGES`) for this. It does the same job, but it hides the merge logic I want to own and test, and Free Edition allows one active pipeline per type.
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).
@@ -157,6 +181,12 @@ Bronze, after uploading generator output to the landing volume:
 
 ```
 databricks bundle run bronze_job -t dev -p payflow
+```
+
+Silver, after bronze (one task per silver table, in parallel):
+
+```
+databricks bundle run silver_job -t dev -p payflow
 ```
 
 ## Why Databricks Free Edition
