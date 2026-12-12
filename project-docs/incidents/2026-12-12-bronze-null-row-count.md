@@ -21,10 +21,10 @@ The retry made no difference. The first attempt had already loaded the files and
 
 ## Follow-up
 
-The second run showed `rows_in` 0 even when it loaded 23,284 gateway rows: serverless reports `numInputRows` as null every time, not only once. Progress was the wrong source for this number. Bronze drops no rows, so `rows_in` is now the number of rows the run wrote, counted from the table by `_run_id`, and the progress parsing is gone.
+The third run (16 days uploaded, so new files to load) showed `rows_in` 0 even though it loaded 23,284 gateway rows: serverless reports `numInputRows` as null every time, not only once. Progress was the wrong source for this number. Bronze drops no rows, so `rows_in` is now the number of rows the run wrote, counted from the table by `_run_id`, and the progress parsing is gone.
 
 ## Lessons
 
 - A task can fail after its data is committed. The FAILED status alone didn't tell me whether bronze had the rows; the table counts and the checkpoint did. With checkpointed streams, rerunning after a fix is safe.
 - Bookkeeping code (counts, logging) can fail a job that did its real work. It needs the same defensive handling as the load itself.
-- Some code only meets real Databricks responses when it runs there. My local tests used objects I made up. The test now includes the shape serverless actually returned.
+- Some code only meets real Databricks responses when it runs there. My local tests used progress objects I made up. In the end I stopped depending on that response at all and counted from the table, which I can test locally.

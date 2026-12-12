@@ -32,4 +32,4 @@ schema_change_day: 15         # gateway adds a "channel" field from this day of 
 ledger_changes:
   status_updates: 20      # an earlier booking moves BOOKED -> POSTED
   amount_corrections: 5   # booked with a wrong amount, corrected the same evening
-  double_bookings: 5      # booked twice; the extra entry is deleted the next day
+  double_bookings: 5      # booked twice; the extra entry is deleted in the next day's file

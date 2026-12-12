@@ -62,7 +62,6 @@ def build_ledger_changes(cfg: GeneratorConfig, days: list[DayData]) -> LedgerCha
         n_status = int(rng.poisson(cfg.ledger_status_updates))
         n_fix = int(rng.poisson(cfg.ledger_amount_corrections))
         n_double = int(rng.poisson(cfg.ledger_double_bookings))
-        last_day = d is days[-1]
         events: list[tuple[datetime, str, dict]] = []
 
         # 1. delete the extra entries booked by mistake yesterday
@@ -116,19 +115,18 @@ def build_ledger_changes(cfg: GeneratorConfig, days: list[DayData]) -> LedgerCha
                 next_entry += 1
                 live[extra["entry_id"]] = extra
                 events.append((ts, "I", extra))
-                if last_day:  # no tomorrow in this run: delete it the same evening
-                    gone = ts + timedelta(minutes=int(rng.integers(60, 181)))
-                    events.append((gone, "D", dict(live.pop(extra["entry_id"]))))
-                    when = "the same day"
-                else:
-                    to_delete.append(extra)
-                    when = (day + timedelta(days=1)).isoformat()
+                # Always deleted in tomorrow's file, even on the last generated day,
+                # so a day's file never depends on how many days I generate. On the
+                # last day the extra entry is still live when the run ends; that's
+                # the true ledger state at that point.
+                to_delete.append(extra)
+                when = (day + timedelta(days=1)).isoformat()
                 scenarios.append(
                     _scenario(
                         day,
                         extra,
                         "double_booking",
-                        f"extra entry for {row['entry_id']}, deleted {when}",
+                        f"extra entry for {row['entry_id']}, deleted in the {when} file",
                     )
                 )
 
