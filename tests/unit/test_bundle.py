@@ -46,3 +46,13 @@ def test_every_conf_volume_is_created_by_the_bundle(env):
         schema = res["schemas"][schema_key]["name"]
         created.add(f"/Volumes/{cfg['catalog']}/{schema}/{vol['name']}")
     assert set(cfg["storage"].values()) <= created
+
+
+def test_silver_job_has_one_task_per_silver_table():
+    from recon.transforms.silver import SILVER
+
+    job = yaml.safe_load((ROOT / "resources" / "silver_job.yml").read_text(encoding="utf-8"))
+    tasks = job["resources"]["jobs"]["silver_job"]["tasks"]
+    tables = {t["spark_python_task"]["parameters"][1] for t in tasks}
+    assert tables == set(SILVER)
+    assert len(tasks) <= 5  # Free Edition runs at most 5 tasks at once

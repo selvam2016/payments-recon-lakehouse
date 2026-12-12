@@ -1,0 +1,89 @@
+# Silver job: one task per silver table, in parallel (4 tasks, under the Free
+# Edition limit of 5). Each reads its bronze table incrementally and MERGEs.
+# Each task retries once: if bronze gained a column since the last run, the
+# stream stops once on the schema change and the retry carries on.
+# I run it by hand after bronze for now; step 10 chains both into one daily job.
+resources:
+  jobs:
+    silver_job:
+      name: payflow-silver-${bundle.target}
+      description: Bronze Delta tables -> silver transactions, settlement, ledger, dim_merchant
+      max_concurrent_runs: 1
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tasks:
+        - task_key: silver_transactions
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/silver_build.py
+            parameters:
+              - --table
+              - transactions
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: silver_settlement
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/silver_build.py
+            parameters:
+              - --table
+              - settlement
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: silver_ledger
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/silver_build.py
+            parameters:
+              - --table
+              - ledger
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: silver_dim_merchant
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/silver_build.py
+            parameters:
+              - --table
+              - dim_merchant
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
