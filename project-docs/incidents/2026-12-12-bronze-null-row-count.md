@@ -19,6 +19,10 @@ The retry made no difference. The first attempt had already loaded the files and
 
 `_input_rows` now treats a missing or null count as 0, and a unit test covers a dict count, a null count, a missing key and an object. After redeploying, the next run loads nothing new (the checkpoint already lists the files) and finishes the parts that never ran: the table comments, the quarantine view and SUCCESS rows in `ops.job_run`.
 
+## Follow-up
+
+The second run showed `rows_in` 0 even when it loaded 23,284 gateway rows: serverless reports `numInputRows` as null every time, not only once. Progress was the wrong source for this number. Bronze drops no rows, so `rows_in` is now the number of rows the run wrote, counted from the table by `_run_id`, and the progress parsing is gone.
+
 ## Lessons
 
 - A task can fail after its data is committed. The FAILED status alone didn't tell me whether bronze had the rows; the table counts and the checkpoint did. With checkpointed streams, rerunning after a fix is safe.

@@ -62,32 +62,25 @@ def run_source(spark: SparkSession, cfg: dict, spec: SourceSpec, run_id: str) ->
     Idempotent through the checkpoint: a rerun with no new files writes nothing.
     """
     target = table_name(cfg, "bronze", spec.table)
-    query = write_available_now(
+    write_available_now(
         bronze_stream(spark, cfg, spec, run_id),
         target,
         checkpoint_path(cfg, f"bronze_{spec.name}/stream"),
         merge_schema=True,
     )
-    rows_in = sum(_input_rows(p) for p in query.recentProgress)
     if not spark.catalog.tableExists(target):  # first run and no files yet
-        return {"rows_in": rows_in, "rows_out": 0, "rows_quarantined": 0}
+        return {"rows_in": 0, "rows_out": 0, "rows_quarantined": 0}
     spark.sql(f"COMMENT ON TABLE {target} IS 'Grain: {spec.grain}'")
     # rows from this job run, including an earlier attempt if the task was retried
+    # Bronze drops nothing, so rows read = rows written. I count from the table
+    # because serverless reports numInputRows in the stream progress as null.
     written = spark.table(target).filter(F.col("_run_id") == run_id)
+    rows_out = written.count()
     return {
-        "rows_in": rows_in,
-        "rows_out": written.count(),
+        "rows_in": rows_out,
+        "rows_out": rows_out,
         "rows_quarantined": written.filter(F.col(REASON).isNotNull()).count(),
     }
-
-
-def _input_rows(progress) -> int:
-    """Rows read in one micro-batch. Progress is a dict or an object depending on
-    the PySpark version, and on serverless numInputRows can be present but null."""
-    value = progress.get("numInputRows") if isinstance(progress, dict) else None
-    if value is None and not isinstance(progress, dict):
-        value = getattr(progress, "numInputRows", None)
-    return int(value or 0)
 
 
 def quarantine_view_sql(cfg: dict, sources: list[str]) -> str:
