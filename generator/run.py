@@ -5,7 +5,8 @@
 
 Output (under --out, default data/, which git ignores):
     landing/        same layout as /Volumes/payflow_<env>/landing/files; this is what gets uploaded
-    ground_truth/   expected outcome for every transaction, and every merchant change
+    ground_truth/   expected outcome for every transaction, every merchant change,
+                    every injected ledger change and the final ledger
     manifest.csv    every file with its business date and the date it "arrives"
     summary.json    counts and achieved rates
 """
@@ -23,6 +24,7 @@ import numpy as np
 from faker import Faker
 
 from generator.config import DEFAULT_CONFIG, PROBLEMS, GeneratorConfig, load_generator_config
+from generator.ledger_cdc import LedgerChanges, build_ledger_changes
 from generator.merchants import (
     apply_daily_changes,
     initial_merchants,
@@ -31,7 +33,12 @@ from generator.merchants import (
 )
 from generator.transactions import IST, DayData
 from generator.transactions import generate_day as _generate_day
-from generator.writers import write_csv, write_json_lines, write_ledger_parquet
+from generator.writers import (
+    write_csv,
+    write_json_lines,
+    write_ledger_final,
+    write_ledger_parquet,
+)
 
 SETTLEMENT_COLUMNS = [
     "settlement_id",
@@ -65,12 +72,14 @@ TRUTH_COLUMNS = [
 ]
 CHANGE_COLUMNS = ["merchant_id", "change_date", "attribute", "old_value", "new_value"]
 LEDGER_FULL_LOAD = "ledger/full_load/LOAD00000001.parquet"
+LEDGER_SCENARIO_COLUMNS = ["change_date", "entry_id", "txn_id", "scenario", "detail"]
 
 
 @dataclass
 class Dataset:
     cfg: GeneratorConfig
     days: list[DayData]
+    ledger: LedgerChanges
 
 
 def generate(cfg: GeneratorConfig) -> Dataset:
@@ -100,7 +109,7 @@ def generate(cfg: GeneratorConfig) -> Dataset:
         data.merchant_changes = changes
         data.merchants_snapshot = snapshot(merchants)
         days.append(data)
-    return Dataset(cfg, days)
+    return Dataset(cfg, days, build_ledger_changes(cfg, days))
 
 
 def ground_truth_rows(ds: Dataset) -> list[dict]:
@@ -162,8 +171,8 @@ def planned_files(ds: Dataset) -> list[dict]:
         )
     first = ds.days[0]
     load_time = datetime.combine(first.business_date + timedelta(days=1), time(2), tzinfo=IST)
-    # Step 3 writes only the first day's ledger as the full load. Later days
-    # reach the ledger through daily change files (step 4).
+    # The full load is day 1. Every later day reaches the ledger through a
+    # change file (see ledger_cdc.py).
     ledger = [{"Op": "I", "commit_ts": load_time, **row} for row in first.ledger_rows]
     files.append(
         {
@@ -175,6 +184,19 @@ def planned_files(ds: Dataset) -> list[dict]:
             "content": ("parquet", ledger),
         }
     )
+    for cf in ds.ledger.files:
+        # DMS names change files after the time it writes them: yyyymmdd-hhmmssfff
+        name = cf.export_ts.strftime("%Y%m%d-%H%M%S") + "000.parquet"
+        files.append(
+            {
+                "path": f"ledger/changes/{cf.business_date.isoformat()}/{name}",
+                "source": "ledger",
+                "business_date": cf.business_date,
+                "arrival_date": cf.export_ts.date(),
+                "rows": len(cf.rows),
+                "content": ("parquet", cf.rows),
+            }
+        )
     return files
 
 
@@ -237,6 +259,10 @@ def write_outputs(ds: Dataset, out: Path, as_of: date | None = None) -> dict:
         for c in d.merchant_changes
     ]
     write_csv(out / "ground_truth" / "merchant_changes.csv", changes, CHANGE_COLUMNS)
+    write_csv(
+        out / "ground_truth" / "ledger_changes.csv", ds.ledger.scenarios, LEDGER_SCENARIO_COLUMNS
+    )
+    write_ledger_final(out / "ground_truth" / "ledger_final.parquet", ds.ledger.final_rows)
     summary = summarize(ds, manifest, as_of)
     (out / "summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
@@ -270,6 +296,15 @@ def summarize(ds: Dataset, manifest: list[dict], as_of: date | None) -> dict:
         "gateway_channel_field_from": change_day.isoformat()
         if ds.cfg.schema_change_day <= ds.cfg.days
         else None,
+        "ledger_change_files": len(ds.ledger.files),
+        "ledger_changes": {
+            op: sum(r["Op"] == op for f in ds.ledger.files for r in f.rows) for op in "IUD"
+        },
+        "ledger_scenarios": {
+            k: sum(s["scenario"] == k for s in ds.ledger.scenarios)
+            for k in ("status_update", "amount_correction", "double_booking")
+        },
+        "ledger_final_rows": len(ds.ledger.final_rows),
         "files_written": sum(m["written"] == "yes" for m in manifest),
         "files_not_arrived_yet": sum(m["written"] == "no" for m in manifest),
     }
@@ -303,6 +338,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  malformed records: {s['malformed_records']}")
     print(f"  late settlement files: {s['late_settlement_files'] or 'none'}")
     print(f"  merchant changes: {s['merchant_changes']}")
+    ops = s["ledger_changes"]
+    print(
+        f"ledger change files: {s['ledger_change_files']} "
+        f"(I {ops['I']}, U {ops['U']}, D {ops['D']}); final ledger rows: {s['ledger_final_rows']}"
+    )
     print(f"files written: {s['files_written']}, not arrived yet: {s['files_not_arrived_yet']}")
     print(f"output: {args.out.resolve()}")
     return 0

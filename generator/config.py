@@ -29,12 +29,16 @@ class GeneratorConfig:
     late_max_days: int
     merchant_changes_per_week: float
     schema_change_day: int
+    ledger_status_updates: float
+    ledger_amount_corrections: float
+    ledger_double_bookings: float
 
 
 def load_generator_config(path: Path = DEFAULT_CONFIG) -> GeneratorConfig:
     """Fail early on a bad config instead of writing a month of wrong data."""
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     late = raw["late_settlement"]
+    ledger = raw["ledger_changes"]
     cfg = GeneratorConfig(
         seed=int(raw["seed"]),
         start_date=raw["start_date"],
@@ -50,6 +54,9 @@ def load_generator_config(path: Path = DEFAULT_CONFIG) -> GeneratorConfig:
         late_max_days=int(late["max_days"]),
         merchant_changes_per_week=float(raw["merchant_changes_per_week"]),
         schema_change_day=int(raw["schema_change_day"]),
+        ledger_status_updates=float(ledger["status_updates"]),
+        ledger_amount_corrections=float(ledger["amount_corrections"]),
+        ledger_double_bookings=float(ledger["double_bookings"]),
     )
     validate(cfg)
     return cfg
@@ -70,3 +77,6 @@ def validate(cfg: GeneratorConfig) -> None:
         raise ValueError("days, txns_per_day and merchants must be at least 1")
     if not 1 <= cfg.late_min_days <= cfg.late_max_days:
         raise ValueError("late_settlement needs 1 <= min_days <= max_days")
+    ledger = (cfg.ledger_status_updates, cfg.ledger_amount_corrections, cfg.ledger_double_bookings)
+    if any(n < 0 for n in ledger):
+        raise ValueError("ledger_changes counts can't be negative")
