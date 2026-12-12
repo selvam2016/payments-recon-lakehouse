@@ -1,0 +1,111 @@
+# Bronze job: one Auto Loader task per source, in parallel (4 tasks, under the
+# Free Edition limit of 5 running at once), then the quarantine view.
+# Each task retries once: when a source adds a column, Auto Loader stops the
+# stream on purpose after recording the new schema, and the retry carries on.
+# I run it by hand for now; the daily schedule stays paused until step 10.
+resources:
+  jobs:
+    bronze_job:
+      name: payflow-bronze-${bundle.target}
+      description: Landing volume -> bronze Delta tables, plus the quarantine view
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 30 6 * * ?"   # 06:30 daily
+        timezone_id: Asia/Kolkata
+        pause_status: PAUSED
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tasks:
+        - task_key: bronze_gateway
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/bronze_ingest.py
+            parameters:
+              - --source
+              - gateway
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: bronze_settlement
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/bronze_ingest.py
+            parameters:
+              - --source
+              - settlement
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: bronze_merchants
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/bronze_ingest.py
+            parameters:
+              - --source
+              - merchants
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: bronze_ledger
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/bronze_ingest.py
+            parameters:
+              - --source
+              - ledger
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+        - task_key: bronze_quarantine
+          environment_key: default
+          depends_on:
+            - task_key: bronze_gateway
+            - task_key: bronze_settlement
+            - task_key: bronze_merchants
+            - task_key: bronze_ledger
+          spark_python_task:
+            python_file: ../notebooks/bronze_quarantine.py
+            parameters:
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
