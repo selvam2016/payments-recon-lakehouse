@@ -50,3 +50,13 @@ def write_ledger_parquet(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     table = pa.Table.from_pylist(rows, schema=LEDGER_SCHEMA)
     pq.write_table(table, path, compression="snappy")
+
+
+# the ledger as a table, without the change columns: what silver should end up with
+LEDGER_FINAL_SCHEMA = pa.schema([f for f in LEDGER_SCHEMA if f.name not in ("Op", "commit_ts")])
+
+
+def write_ledger_final(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table = pa.Table.from_pylist(rows, schema=LEDGER_FINAL_SCHEMA)
+    pq.write_table(table, path, compression="snappy")
