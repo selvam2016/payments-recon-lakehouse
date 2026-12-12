@@ -55,10 +55,17 @@ def test_any_other_order_gives_a_wrong_ledger(written, order):
 
 def test_final_ledger_still_matches_the_ground_truth(ds):
     # one entry per booked transaction, at the amount the recon expects
+    # plus the last day's extra entries: their delete is in a file after this run
     booked = {r["entry_id"]: r for d in ds.days for r in d.ledger_rows}
     final = {r["entry_id"]: r for r in ds.ledger.final_rows}
-    assert final.keys() == booked.keys()
-    for eid, row in final.items():
+    last = ds.days[-1].business_date.isoformat()
+    pending = {
+        sc["entry_id"]
+        for sc in ds.ledger.scenarios
+        if sc["scenario"] == "double_booking" and sc["change_date"] == last
+    }
+    assert final.keys() == booked.keys() | pending
+    for eid, row in ((k, v) for k, v in final.items() if k in booked):
         assert row["amount_inr"] == booked[eid]["amount_inr"]
         assert row["txn_id"] == booked[eid]["txn_id"]
     missing = {t.txn_id for d in ds.days for t in d.txns if t.problem == "missing_in_ledger"}
@@ -119,6 +126,26 @@ def test_change_files_do_not_alter_the_step_3_files(cfg, tmp_path):
         }
 
     assert digest(tmp_path / "with") == digest(tmp_path / "without")
+
+
+def test_a_day_is_the_same_however_many_days_are_generated(cfg, tmp_path):
+    # Landed files must never change. Auto Loader tracks files by path, so a
+    # rewritten file is skipped (found on 12 Dec: 3 Dec's ledger file used to
+    # differ between a 3-day and a 16-day run).
+    write_outputs(generate(replace(cfg, days=3)), tmp_path / "short")
+    write_outputs(generate(cfg), tmp_path / "long")
+
+    def files(root):
+        return {
+            p.relative_to(root).as_posix(): p.read_bytes()
+            for p in (root / "landing").rglob("*")
+            if p.is_file()
+        }
+
+    short, long = files(tmp_path / "short"), files(tmp_path / "long")
+    assert short
+    for path, content in short.items():
+        assert long.get(path) == content, path
 
 
 def test_change_file_arrives_the_next_morning(ds, tmp_path):
