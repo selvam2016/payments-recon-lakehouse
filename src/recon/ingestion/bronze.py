@@ -82,10 +82,12 @@ def run_source(spark: SparkSession, cfg: dict, spec: SourceSpec, run_id: str) ->
 
 
 def _input_rows(progress) -> int:
-    # progress is a dict in older PySpark and an object in newer releases
-    if isinstance(progress, dict):
-        return int(progress.get("numInputRows", 0))
-    return int(getattr(progress, "numInputRows", 0))
+    """Rows read in one micro-batch. Progress is a dict or an object depending on
+    the PySpark version, and on serverless numInputRows can be present but null."""
+    value = progress.get("numInputRows") if isinstance(progress, dict) else None
+    if value is None and not isinstance(progress, dict):
+        value = getattr(progress, "numInputRows", None)
+    return int(value or 0)
 
 
 def quarantine_view_sql(cfg: dict, sources: list[str]) -> str:

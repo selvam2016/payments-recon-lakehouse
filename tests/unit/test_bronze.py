@@ -17,7 +17,12 @@ from generator.config import load_generator_config
 from generator.run import MERCHANT_COLUMNS, SETTLEMENT_COLUMNS, generate, write_outputs
 from generator.transactions import gateway_record
 from generator.writers import LEDGER_SCHEMA
-from recon.ingestion.bronze import REASON, quarantine_view_sql, with_quarantine_reason
+from recon.ingestion.bronze import (
+    REASON,
+    _input_rows,
+    quarantine_view_sql,
+    with_quarantine_reason,
+)
 from recon.ingestion.sources import SOURCES
 from recon.utils.config import load_config
 from recon.utils.run_log import JOB_RUN_SCHEMA, track_run
@@ -184,3 +189,14 @@ def test_bronze_tasks_point_at_real_files_and_pass_the_source():
         if t["task_key"] != "bronze_quarantine":
             assert params[params.index("--source") + 1] == t["task_key"].removeprefix("bronze_")
             assert t["max_retries"] >= 1  # needed for the schema-change restart
+
+
+def test_input_rows_handles_every_progress_shape():
+    # serverless returned {"numInputRows": None} and the first job run crashed on it
+    class Progress:
+        numInputRows = 7  # noqa: N815 (Spark's own field name)
+
+    assert _input_rows({"numInputRows": 12}) == 12
+    assert _input_rows({"numInputRows": None}) == 0
+    assert _input_rows({}) == 0
+    assert _input_rows(Progress()) == 7
