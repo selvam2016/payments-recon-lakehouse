@@ -2,6 +2,7 @@
 
     uv run python -m generator.replay --out data/month
     uv run python -m generator.replay --out data/month --order reverse
+    uv run python -m generator.replay --out data/month --history LE-20261202-000124
 
 This is the plain-Python version of what silver does in step 6: last change
 per entry_id wins, ordered by commit_ts, and a D removes the row. Changing the
@@ -60,13 +61,30 @@ def compare(ledger: dict[str, dict], expected: list[dict]) -> dict[str, int]:
     }
 
 
+def history(events: list[dict], entry_id: str) -> list[str]:
+    """Every change to one entry, in commit order, as printable lines."""
+    rows = sorted((e for e in events if e["entry_id"] == entry_id), key=lambda e: e["commit_ts"])
+    return [
+        f"{e['Op']}  {e['commit_ts']:%Y-%m-%d %H:%M:%S} UTC  {e['entry_id']}  {e['txn_id']}  "
+        f"{e['amount_inr']}  {e['status']}"
+        for e in rows
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Replay ledger change files")
     parser.add_argument("--out", type=Path, default=Path("data"))
     parser.add_argument("--order", choices=["commit", "reverse", "shuffle"], default="commit")
+    parser.add_argument("--history", metavar="ENTRY_ID", help="print every change to one entry")
     args = parser.parse_args(argv)
 
     events = read_ledger_events(args.out / "landing")
+    if args.history:
+        lines = history(events, args.history)
+        print("\n".join(lines) if lines else f"no changes for {args.history}")
+        ops = {op: sum(e["Op"] == op for e in events) for op in "IUD"}
+        print(f"all ledger rows read: I {ops['I']}, U {ops['U']}, D {ops['D']}")
+        return 0
     expected = pq.read_table(args.out / "ground_truth" / "ledger_final.parquet").to_pylist()
     result = compare(apply_changes(events, args.order), expected)
     print(f"order: {args.order}, change rows read: {len(events)}")

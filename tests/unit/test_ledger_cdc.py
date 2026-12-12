@@ -11,7 +11,7 @@ import pytest
 
 from generator.config import load_generator_config
 from generator.ledger_cdc import export_time
-from generator.replay import apply_changes, compare, read_ledger_events
+from generator.replay import apply_changes, compare, history, read_ledger_events
 from generator.run import generate, write_outputs
 
 
@@ -134,3 +134,9 @@ def test_spark_reads_a_change_file(written, spark):
     df = spark.read.parquet(str(path))
     assert df.columns[:2] == ["Op", "commit_ts"]
     assert dict(df.dtypes)["amount_inr"] == "decimal(12,2)"
+
+
+def test_history_lists_an_entry_in_commit_order(ds, written):
+    fix = next(s for s in ds.ledger.scenarios if s["scenario"] == "amount_correction")
+    lines = history(read_ledger_events(written / "landing"), fix["entry_id"])
+    assert [line.split()[0] for line in lines][:2] == ["I", "U"]
