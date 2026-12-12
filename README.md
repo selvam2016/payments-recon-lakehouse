@@ -24,7 +24,7 @@ conf/        dev.yml, prod.yml (catalog, schemas, volume paths per environment)
 tests/       unit tests (pytest + chispa, local Spark)
 generator/   synthetic data generator
 notebooks/   thin entry points that call src/recon
-resources/   Databricks Asset Bundle: catalog, schemas, volumes, jobs
+resources/   Databricks Asset Bundle: schemas, volumes, jobs
 databricks.yml  bundle root with dev and prod targets
 ```
 
@@ -36,6 +36,47 @@ Needs Python 3.12 (via uv) and Java 17.
 uv sync
 uv run ruff check .
 uv run pytest
+```
+
+## Generating data
+
+The three sources are synthetic. `generator/` writes them on my laptop with known problems mixed in, plus a ground-truth file that says what the recon should conclude for every transaction. That file is how I measure the recon later: without it I could only say the pipeline ran, not that it got the answers right.
+
+```
+uv run python -m generator.run --days 1                       # one business day into data/
+uv run python -m generator.run --days 30                      # the full month
+uv run python -m generator.run --days 30 --as-of 2026-12-10   # only files that have arrived by 10 Dec
+```
+
+Settings and rates live in `generator/config.yml`. Same seed and settings give byte-identical files, so a bug found on one run can be reproduced on the next.
+
+What lands in `data/landing/` (same layout as the landing volume):
+
+| Source | File | Notes |
+| --- | --- | --- |
+| Gateway | `gateway/<date>/gateway_<date>_<HH>.json` | JSON lines, one file per hour. Amounts in minor units (`amount_minor`, paise or cents) like most payment APIs. A `channel` field appears from day 15 |
+| Bank settlement | `settlement/settlement_<date>.csv` | One file per business date, normally lands the next day; about 1 in 10 lands 1 to 3 days late. Amounts in INR |
+| Merchants | `merchants/merchants_<date>.csv` | Full merchant list each day. A few merchants change name, MCC or bank account each week |
+| Ledger | `ledger/full_load/LOAD00000001.parquet` | First day's bookings in DMS full-load shape (`Op` = I, `commit_ts`). Daily change files come next |
+
+Problems injected (a transaction gets at most one, so it has exactly one expected outcome):
+
+| Problem | Rate | Expected outcome |
+| --- | --- | --- |
+| Gateway sends the same event twice | 1.5% | duplicate |
+| Bank settles a different amount (rounding, short settlement, wrong FX rate) | 0.5% | amount_mismatch |
+| Never appears in the bank file | 0.3% | missing_in_settlement |
+| Never booked in the ledger | 0.3% | missing_in_ledger |
+| Bank file arrives late, nothing else wrong | 1 file in 10 | late_settled |
+| Broken gateway record (bad amount, no txn_id, bad timestamp) | 0.1% | quarantined |
+
+`data/ground_truth/` has `transactions.csv` (one row per transaction) and `merchant_changes.csv`. `data/manifest.csv` lists every file with the date it arrives, and `data/summary.json` has the counts. Card numbers are never generated, only the last 4 digits.
+
+Upload a run to dev (the volume path is in `conf/dev.yml`):
+
+```
+databricks fs cp -r data/landing dbfs:/Volumes/payflow_dev/landing/files -p payflow
+databricks fs ls dbfs:/Volumes/payflow_dev/landing/files -p payflow
 ```
 
 ## Deploying

@@ -1,0 +1,28 @@
+# Generator settings. Same seed + same settings = byte-identical files.
+seed: 42
+start_date: 2026-12-01
+days: 30
+txns_per_day: 2000            # weekday average; weekends get 60% of this
+merchants: 150
+foreign_currency_share: 0.03  # USD card payments, settled and booked in INR
+usd_inr_start: 88.50          # moves a little each day
+
+# Share of transactions that get each problem. A transaction gets at most one,
+# so every transaction has exactly one expected outcome in the ground truth.
+problem_rates:
+  duplicate: 0.015              # gateway sends the same event twice
+  amount_mismatch: 0.005        # bank settles a different amount (rounding, short, wrong FX)
+  missing_in_settlement: 0.003  # never shows up in the bank file
+  missing_in_ledger: 0.003      # never booked in the ledger
+
+# Extra broken gateway records (bad amount, no txn_id, bad timestamp).
+# They are not real transactions; bronze should quarantine them.
+malformed_rate: 0.001
+
+late_settlement:
+  file_rate: 0.10   # share of daily bank files that come late
+  min_days: 1       # normally the file for day D lands on D+1;
+  max_days: 3       # a late one lands 1 to 3 days after that
+
+merchant_changes_per_week: 3  # name, MCC or bank account changes (SCD2 source)
+schema_change_day: 15         # gateway adds a "channel" field from this day of the run
