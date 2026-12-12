@@ -57,7 +57,8 @@ What lands in `data/landing/` (same layout as the landing volume):
 | Gateway | `gateway/<date>/gateway_<date>_<HH>.json` | JSON lines, one file per hour. Amounts in minor units (`amount_minor`, paise or cents) like most payment APIs. A `channel` field appears from day 15 |
 | Bank settlement | `settlement/settlement_<date>.csv` | One file per business date, normally lands the next day; about 1 in 10 lands 1 to 3 days late. Amounts in INR |
 | Merchants | `merchants/merchants_<date>.csv` | Full merchant list each day. A few merchants change name, MCC or bank account each week |
-| Ledger | `ledger/full_load/LOAD00000001.parquet` | First day's bookings in DMS full-load shape (`Op` = I, `commit_ts`). Daily change files come next |
+| Ledger | `ledger/full_load/LOAD00000001.parquet` | First day's bookings in DMS full-load shape (`Op` = I, `commit_ts`) |
+| Ledger changes | `ledger/changes/<date>/<yyyymmdd-hhmmssfff>.parquet` | One file per day from day 2, written at 02:00 the next morning. Same columns as the full load |
 
 Problems injected (a transaction gets at most one, so it has exactly one expected outcome):
 
@@ -70,7 +71,37 @@ Problems injected (a transaction gets at most one, so it has exactly one expecte
 | Bank file arrives late, nothing else wrong | 1 file in 10 | late_settled |
 | Broken gateway record (bad amount, no txn_id, bad timestamp) | 0.1% | quarantined |
 
-`data/ground_truth/` has `transactions.csv` (one row per transaction) and `merchant_changes.csv`. `data/manifest.csv` lists every file with the date it arrives, and `data/summary.json` has the counts. Card numbers are never generated, only the last 4 digits.
+`data/ground_truth/` has `transactions.csv` (one row per transaction), `merchant_changes.csv`, `ledger_changes.csv` and `ledger_final.parquet`. `data/manifest.csv` lists every file with the date it arrives, and `data/summary.json` has the counts. Card numbers are never generated, only the last 4 digits.
+
+### Ledger change files
+
+There's no live ledger database here. The generator writes the ledger in DMS output format instead: a full load, then one change file per day. Every row has `Op` (I insert, U update, D delete) and `commit_ts`. An update carries the full row after the change; a delete carries the row as it was.
+
+Each day's file holds that day's new bookings plus three kinds of change, a few per day:
+
+| Change | What happens | Why it's there |
+| --- | --- | --- |
+| Status update | An earlier booking moves from BOOKED to POSTED | Updates to rows from older files |
+| Amount correction | Booked with a wrong amount, corrected later that evening, sometimes posted after that | Several changes to one row in one file; only commit order gives the right amount |
+| Double booking | The same transaction booked twice under two entry ids; the extra one is deleted the next day | Hard deletes, which a query on `updated_at` would never see |
+
+Example from the month run, one entry in the 2 Dec file:
+
+```
+Op  commit_ts (UTC)       entry_id             amount_inr  status
+I   2026-12-02 02:34:58   LE-20261202-000124   546.05      BOOKED
+U   2026-12-02 03:43:58   LE-20261202-000124   983.52      BOOKED
+U   2026-12-02 04:32:58   LE-20261202-000124   983.52      POSTED
+```
+
+After every change is applied in commit order, the ledger matches `ground_truth/ledger_final.parquet`, so the transaction ground truth above still holds. `generator/replay.py` does that in plain Python, which is the logic silver has to reproduce:
+
+```
+uv run python -m generator.replay --out data                    # matches
+uv run python -m generator.replay --out data --order reverse    # deleted rows come back, old amounts win
+```
+
+The feed is simulated. Silver only depends on the file shape, so it would work the same on change files from a real CDC tool.
 
 Upload a run to dev (the volume path is in `conf/dev.yml`):
 
