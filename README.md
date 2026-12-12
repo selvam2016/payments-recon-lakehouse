@@ -85,6 +85,8 @@ Each day's file holds that day's new bookings plus three kinds of change, a few 
 | Amount correction | Booked with a wrong amount, corrected later that evening, sometimes posted after that | Several changes to one row in one file; only commit order gives the right amount |
 | Double booking | The same transaction booked twice under two entry ids; the extra one is deleted the next day | Hard deletes, which a query on `updated_at` would never see |
 
+A day's files never depend on how many days I generate: a 3-day run and a 30-day run write byte-identical files for the first 3 days, and a test checks it. Real sources never rewrite a file that has landed, and Auto Loader wouldn't reload one anyway. So an extra entry booked on the last generated day is still in the ledger when the run ends; its delete belongs to the next day's file.
+
 Example from the month run, one entry in the 2 Dec file:
 
 ```
