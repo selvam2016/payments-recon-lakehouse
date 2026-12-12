@@ -110,6 +110,27 @@ databricks fs cp -r data/landing dbfs:/Volumes/payflow_dev/landing/files -p payf
 databricks fs ls dbfs:/Volumes/payflow_dev/landing/files -p payflow
 ```
 
+## Bronze
+
+Bronze is the record of what arrived. One Auto Loader stream per source reads new files from the landing volume with `availableNow` (process what's waiting, then stop) and appends them to a Delta table. The checkpoint in `ops.checkpoints` remembers which files were loaded, so rerunning the job loads nothing twice.
+
+| Table | Grain |
+| --- | --- |
+| `bronze.gateway_raw` | one row per gateway record as received (duplicates and broken records included) |
+| `bronze.settlement_raw` | one row per line of a bank settlement file |
+| `bronze.merchants_raw` | one row per merchant per daily snapshot file |
+| `bronze.ledger_raw` | one row per ledger change (full load and daily change files, Op I/U/D) |
+| `bronze.quarantine` (view) | one row per bronze row that failed a check, from any source |
+| `ops.job_run` | one row per job task attempt |
+
+Every row gets `_source_file`, `_ingested_at` and `_run_id` (the job run that loaded it).
+
+Types I don't let Auto Loader guess are pinned with schema hints (`src/recon/ingestion/sources.py`): IDs, card last 4 digits, MCC and bank accounts stay text so leading zeros survive, and money is DECIMAL. A test checks those hints against the columns the generator writes, so the file contract can't drift on one side only.
+
+Bad rows are kept, not dropped. A row gets a `_quarantine_reason` when a value didn't fit its type (Auto Loader puts it in `_rescued_data`), a required column is null, a timestamp doesn't parse, or the ledger `Op` isn't I, U or D. Silver skips those rows; the `bronze.quarantine` view lists them in one place. I chose a view over a second table so it can never disagree with bronze.
+
+When a source adds a column (the gateway's `channel` from day 15), Auto Loader records the new schema and stops the stream on purpose. The task retries once and carries on with the new column; the Delta table takes it through `mergeSchema`.
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).
@@ -128,6 +149,12 @@ Smoke test (upload a sample file, run the job, run it again and check the row co
 databricks fs mkdir dbfs:/Volumes/payflow_dev/landing/files/_smoke -p payflow
 databricks fs cp tests/fixtures/smoke/gateway_smoke_1.json dbfs:/Volumes/payflow_dev/landing/files/_smoke/gateway_smoke_1.json -p payflow
 databricks bundle run smoke_job -t dev -p payflow
+```
+
+Bronze, after uploading generator output to the landing volume:
+
+```
+databricks bundle run bronze_job -t dev -p payflow
 ```
 
 ## Why Databricks Free Edition
