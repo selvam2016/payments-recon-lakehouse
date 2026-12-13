@@ -14,7 +14,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from generator.config import load_generator_config
-from generator.run import LEDGER_FULL_LOAD, generate, ground_truth_rows, write_outputs
+from generator.run import (
+    LEDGER_FULL_LOAD,
+    generate,
+    ground_truth_rows,
+    planned_files,
+    write_outputs,
+)
 
 
 @pytest.fixture(scope="module")
@@ -158,13 +164,23 @@ def test_as_of_holds_back_files_that_have_not_arrived(small, tmp_path):
     as_of = late_day.business_date + timedelta(days=1)  # when it would normally land
     write_outputs(small, tmp_path, as_of)
     iso = late_day.business_date.isoformat()
-    assert not (tmp_path / "landing" / "settlement" / f"settlement_{iso}.csv").exists()
+    assert not list((tmp_path / "landing" / "settlement").rglob(f"settlement_{iso}.csv"))
     with (tmp_path / "manifest.csv").open(encoding="utf-8") as f:
-        row = next(r for r in csv.DictReader(f) if r["path"] == f"settlement/settlement_{iso}.csv")
+        row = next(r for r in csv.DictReader(f) if r["path"].endswith(f"settlement_{iso}.csv"))
     assert row["written"] == "no"
     assert date.fromisoformat(row["arrival_date"]) > as_of
     # ground truth is the end state, so it still lists that day's transactions
     assert json.loads((tmp_path / "summary.json").read_text())["files_not_arrived_yet"] >= 1
+
+
+def test_bank_files_sit_in_a_folder_named_after_their_arrival_day(small):
+    # silver reads the delivery date from this folder; late settled depends on it
+    for f in planned_files(small):
+        if f["source"] == "settlement":
+            folder = f["path"].split("/")[1]
+            assert folder == f"received={f['arrival_date'].isoformat()}"
+            late = (f["arrival_date"] - f["business_date"]).days - 1
+            assert 0 <= late <= small.cfg.late_max_days
 
 
 def test_ledger_full_load_is_day_one_with_dms_columns(small, tmp_path):

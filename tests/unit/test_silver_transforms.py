@@ -163,3 +163,11 @@ def test_settlement_line_loaded_last_wins(spark):
     assert len(rows) == 1
     assert rows[0].settled_amount == Decimal("2758.93")
     assert rows[0].settlement_currency == "INR"
+
+
+def test_settlement_received_date_comes_from_the_landing_folder(spark):
+    file = "/Volumes/x/landing/files/settlement/received=2026-12-13/settlement_2026-12-09.csv"
+    amounts = (Decimal("498.21"), "INR", Decimal("498.21"), "INR", Decimal("1.0000"))
+    row = ("STL-1", "TXN-1", "M0007", T0.date(), T1.date(), *amounts, "R1", file, T1, None)
+    out = latest_settlement_lines(spark.createDataFrame([row], SETTLEMENT)).first()
+    assert str(out.received_date) == "2026-12-13"

@@ -1,0 +1,44 @@
+# Gold job: silver -> star schema and the day's recon results.
+# as_of empty = the job's start date. For history after a bulk upload:
+#   databricks bundle run gold_job --params as_of=2026-12-20,backfill_from=2026-12-02
+# Step 10 chains bronze, silver and gold into one daily job.
+resources:
+  jobs:
+    gold_job:
+      name: payflow-gold-${bundle.target}
+      description: Silver -> gold dimensions, facts and fact_recon_result for one as-of date
+      max_concurrent_runs: 1
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      parameters:
+        - name: as_of
+          default: ""
+        - name: backfill_from
+          default: ""
+      tasks:
+        - task_key: gold_recon
+          environment_key: default
+          max_retries: 1
+          min_retry_interval_millis: 10000
+          spark_python_task:
+            python_file: ../notebooks/gold_recon.py
+            parameters:
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+              - --as-of
+              - "{{job.parameters.as_of}}"
+              - --backfill-from
+              - "{{job.parameters.backfill_from}}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

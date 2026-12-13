@@ -159,12 +159,16 @@ def planned_files(ds: Dataset) -> list[dict]:
                 "content": ("csv", d.merchants_snapshot, MERCHANT_COLUMNS),
             }
         )
+        # The bank drops each file into a folder named after the day it delivered
+        # it. That's the only place the delivery date exists: settlement_date in
+        # the file is always D+1, even when the file itself comes days late.
+        arrival = d.business_date + timedelta(days=1 + d.settlement_late_days)
         files.append(
             {
-                "path": f"settlement/settlement_{iso}.csv",
+                "path": f"settlement/received={arrival.isoformat()}/settlement_{iso}.csv",
                 "source": "settlement",
                 "business_date": d.business_date,
-                "arrival_date": d.business_date + timedelta(days=1 + d.settlement_late_days),
+                "arrival_date": arrival,
                 "rows": len(d.settlement_rows),
                 "content": ("csv", d.settlement_rows, SETTLEMENT_COLUMNS),
             }

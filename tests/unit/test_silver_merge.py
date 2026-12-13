@@ -12,8 +12,6 @@ from pyspark.sql import functions as F
 
 from generator.config import load_generator_config
 from generator.run import generate, write_outputs
-from recon.ingestion.autoloader import add_ingest_metadata
-from recon.ingestion.bronze import with_quarantine_reason
 from recon.ingestion.sources import SOURCES
 from recon.transforms.silver import (
     SILVER,
@@ -24,36 +22,11 @@ from recon.transforms.silver import (
     run_table,
 )
 from recon.utils.config import table_name
+from tests.lakehouse import create_schemas, load_bronze, make_cfg
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="Delta needs winutils.exe on Windows; runs in CI"
 )
-
-
-def _cfg(tmp, prefix):
-    schemas = {layer: f"{prefix}_{layer}" for layer in ("bronze", "silver", "ops")}
-    return {
-        "catalog": "spark_catalog",
-        "schemas": schemas,
-        "storage": {"checkpoint_volume": str(tmp / "checkpoints")},
-    }
-
-
-def _schemas(spark, cfg):
-    for schema in cfg["schemas"].values():
-        spark.sql(f"CREATE DATABASE IF NOT EXISTS {schema}")
-
-
-def load_bronze(spark, cfg, landing):
-    """Bronze as the bronze job builds it, but with a batch read: the same columns,
-    ingest metadata and quarantine reasons, without Auto Loader."""
-    for spec in SOURCES.values():
-        files = sorted(str(p) for p in (landing / spec.name).rglob("*") if p.is_file())
-        reader = spark.read.format(spec.file_format).options(**spec.reader_options)
-        if spec.schema_hints:
-            reader = reader.schema(spec.schema_hints)
-        df = with_quarantine_reason(add_ingest_metadata(reader.load(files), "bronze-run"), spec)
-        df.write.format("delta").mode("append").saveAsTable(table_name(cfg, "bronze", spec.table))
 
 
 def snapshot(spark, cfg):
@@ -79,8 +52,8 @@ def built(spark, tmp_path_factory):
     )
     ds = generate(gen)
     write_outputs(ds, tmp / "out")
-    cfg = _cfg(tmp, "e2e")
-    _schemas(spark, cfg)
+    cfg = make_cfg(tmp, "e2e")
+    create_schemas(spark, cfg)
     load_bronze(spark, cfg, tmp / "out" / "landing")
     counts = {name: run_table(spark, cfg, name, "run-1") for name in SILVER}
     return cfg, ds, counts
@@ -167,8 +140,8 @@ LEDGER = (
 
 @pytest.fixture
 def small(spark, tmp_path, request):
-    cfg = _cfg(tmp_path, f"t{abs(hash(request.node.name)) % 10**8}")
-    _schemas(spark, cfg)
+    cfg = make_cfg(tmp_path, f"t{abs(hash(request.node.name)) % 10**8}")
+    create_schemas(spark, cfg)
     return cfg
 
 
