@@ -37,7 +37,9 @@ DDL = {
         settlement_id STRING NOT NULL, txn_id STRING, merchant_id STRING, txn_date DATE,
         settlement_date DATE, settled_amount DECIMAL(12,2), settlement_currency STRING,
         original_amount DECIMAL(12,2), original_currency STRING, fx_rate DECIMAL(12,4),
-        bank_ref STRING, _source_file STRING, _ingested_at TIMESTAMP, {AUDIT}""",
+        bank_ref STRING,
+        received_date DATE COMMENT 'day the bank delivered the file (landing folder)',
+        _source_file STRING, _ingested_at TIMESTAMP, {AUDIT}""",
     "ledger": f"""
         entry_id STRING NOT NULL, txn_id STRING, merchant_id STRING,
         amount_inr DECIMAL(12,2), original_amount DECIMAL(12,2), original_currency STRING,
