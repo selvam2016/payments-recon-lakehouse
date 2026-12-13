@@ -17,3 +17,5 @@ storage:
 
 recon:
   settlement_grace_days: 3
+  # ledger booked_at is UTC; a booking belongs to the Indian calendar day
+  business_timezone: Asia/Kolkata

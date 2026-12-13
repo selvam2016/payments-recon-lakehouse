@@ -19,3 +19,5 @@ storage:
 
 recon:
   settlement_grace_days: 3               # bank files can land up to 3 days late
+  # ledger booked_at is UTC; a booking belongs to the Indian calendar day
+  business_timezone: Asia/Kolkata
