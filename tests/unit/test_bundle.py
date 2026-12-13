@@ -56,3 +56,15 @@ def test_silver_job_has_one_task_per_silver_table():
     tables = {t["spark_python_task"]["parameters"][1] for t in tasks}
     assert tables == set(SILVER)
     assert len(tasks) <= 5  # Free Edition runs at most 5 tasks at once
+
+
+def test_gold_job_passes_the_as_of_parameters_through():
+    job = yaml.safe_load((ROOT / "resources" / "gold_job.yml").read_text(encoding="utf-8"))
+    gold = job["resources"]["jobs"]["gold_job"]
+    assert {p["name"]: p["default"] for p in gold["parameters"]} == {
+        "as_of": "",
+        "backfill_from": "",
+    }
+    params = gold["tasks"][0]["spark_python_task"]["parameters"]
+    assert params[params.index("--as-of") + 1] == "{{job.parameters.as_of}}"
+    assert params[params.index("--backfill-from") + 1] == "{{job.parameters.backfill_from}}"
