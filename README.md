@@ -57,7 +57,7 @@ What lands in `data/landing/` (same layout as the landing volume):
 | Source | File | Notes |
 | --- | --- | --- |
 | Gateway | `gateway/<date>/gateway_<date>_<HH>.json` | JSON lines, one file per hour. Amounts in minor units (`amount_minor`, paise or cents) like most payment APIs. A `channel` field appears from day 15 |
-| Bank settlement | `settlement/settlement_<date>.csv` | One file per business date, normally lands the next day; about 1 in 10 lands 1 to 3 days late. Amounts in INR |
+| Bank settlement | `settlement/received=<arrival date>/settlement_<date>.csv` | One file per business date, normally lands the next day; about 1 in 10 lands 1 to 3 days late. The folder is the day the bank delivered it (`settlement_date` inside is always the next day, so the folder is the only record of a late file). Amounts in INR |
 | Merchants | `merchants/merchants_<date>.csv` | Full merchant list each day. A few merchants change name, MCC or bank account each week |
 | Ledger | `ledger/full_load/LOAD00000001.parquet` | First day's bookings in DMS full-load shape (`Op` = I, `commit_ts`) |
 | Ledger changes | `ledger/changes/<date>/<yyyymmdd-hhmmssfff>.parquet` | One file per day from day 2, written at 02:00 the next morning. Same columns as the full load |
@@ -151,11 +151,42 @@ Every MERGE has a condition, so running a batch twice changes nothing. That matt
 - **transactions**: the gateway resends a payment when it gets no acknowledgement, and the resend can land in a later file. I keep the first copy and store `received_count`. The count is recounted from all of bronze for every transaction in the batch, not added to, so a replay can't inflate it. Gold reads `received_count > 1` as a duplicate.
 - **ledger**: a change file can hold an insert, a correction and a posting for one entry. MERGE fails with "multiple source rows matched" if two source rows hit one target row, so I first keep the last change per entry by `commit_ts`. The MERGE only applies it if it's newer than the stored `commit_ts`. Deletes stay as tombstones (`is_deleted = true` with their `commit_ts`), so an older change arriving late can't bring a deleted entry back. A hard delete would forget that the entry ever existed.
 - **dim_merchant**: one snapshot date at a time, oldest first, in a single MERGE per date. The source is staged twice: keyed rows close the current version when the hash of the tracked columns differs, and null-keyed rows (which never match) insert the new version. Closing and inserting as two statements could leave a merchant with no current row if the second failed. `valid_to` is exclusive, so a transaction on day D joins the version where `valid_from <= D < valid_to`.
-- **settlement**: if the bank resends a file, the line loaded last wins.
+- **settlement**: if the bank resends a file, the line loaded last wins. `received_date` comes from the landing folder (`received=<date>`), because it's the only record of when the bank actually delivered the file.
 
 `ops.job_run` gets rows in and out per task from the Delta table history (`numSourceRows`, rows inserted/updated/deleted). The foreachBatch function runs on the cluster, away from the notebook, so counters it updates in Python never come back.
 
 I didn't use Lakeflow Declarative Pipelines (`APPLY CHANGES`) for this. It does the same job, but it hides the merge logic I want to own and test, and Free Edition allows one active pipeline per type.
+
+## Gold and reconciliation
+
+Gold is a small star schema plus the recon results finance reads in the morning.
+
+| Table | Grain |
+| --- | --- |
+| `gold.dim_date` | one row per calendar day (`date_key` yyyymmdd, Indian fiscal year) |
+| `gold.dim_merchant` | view over `silver.dim_merchant`, one row per merchant version, bank account masked |
+| `gold.dim_break_type` | one row per recon outcome, with the rule order |
+| `gold.fact_transaction` | one row per gateway transaction |
+| `gold.fact_settlement` | one row per bank settlement line |
+| `gold.fact_recon_result` | one row per transaction per business date per recon run (`as_of_date`) |
+| `gold.recon_latest` | view: one row per transaction, outcome from its latest run |
+
+Facts carry `date_key` and the `merchant_sk` that was valid on the transaction date, not the current one, so a payment from before a bank account change still points at the old account.
+
+A recon run is for one as-of date and re-checks business dates `as_of - 4` to `as_of - 1`: the bank file for day D is due on D+1 and may be up to 3 days late (`settlement_grace_days` in conf). Only bank lines received by the as-of date count. The first rule that applies wins:
+
+1. `received_count > 1`: duplicate
+2. no live ledger entry: missing in ledger
+3. no bank line received yet: missing in settlement (can still clear in a later run)
+4. bank amount and ledger INR amount differ by more than 0.01: amount mismatch
+5. bank line arrived after D+1: late settled
+6. otherwise: matched
+
+The keys come from all three sources, so a bank or ledger line with no gateway payment gets a row too (`missing_in_gateway`) instead of disappearing in an inner join. `ledger_entry_count` is stored on every result: above 1 means a double booking whose delete hasn't arrived yet. The outcome stays on the six rules and the data quality checks flag it.
+
+`fact_recon_result` is append-only history. A late file doesn't edit an old result; the next run writes a new row. If the bank file for 9 Dec lands on 13 Dec, the 12 Dec run says missing in settlement and the 13 Dec run says late settled, and both rows stay. Rerunning an as-of date replaces only that date's rows (`replaceWhere as_of_date = ...`), and the facts are rewritten only for the window, so a rerun leaves every table as it was.
+
+One simplification: the as-of cut applies to bank arrival only. Gateway and ledger are read as silver has them now. For the daily run that's exact; when I replay old dates it's an approximation.
 
 ## Deploying
 
@@ -187,6 +218,13 @@ Silver, after bronze (one task per silver table, in parallel):
 
 ```
 databricks bundle run silver_job -t dev -p payflow
+```
+
+Gold, after silver. With no parameters it runs for today; `backfill_from` replays one run per day so the history looks like a daily schedule built it:
+
+```
+databricks bundle run gold_job -t dev -p payflow
+databricks bundle run gold_job -t dev -p payflow --params as_of=2026-12-20,backfill_from=2026-12-02
 ```
 
 ## Why Databricks Free Edition
