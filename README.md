@@ -188,6 +188,25 @@ The keys come from all three sources, so a bank or ledger line with no gateway p
 
 One simplification: the as-of cut applies to bank arrival only. Gateway and ledger are read as silver has them now. For the daily run that's exact; when I replay old dates it's an approximation.
 
+## Data quality
+
+The checks live in `conf/dq.yml`, one entry per check: the table, the type (not null, unique, accepted values, row count change, or a SQL query that returns the failing rows) and a severity. The `dq_check` task runs them after `gold_recon`, in the same job.
+
+- **critical**: the result is logged, then the task fails, so I get the failure email and the run log says `DataQualityError`. Wrong keys or a broken balance mean the morning numbers can't be trusted.
+- **warning**: logged only. Worth a look, not worth stopping finance's report for: a double booking whose delete hasn't arrived, a bank line the gateway never sent, newly quarantined rows, or yesterday's payment count more than 50% off the 7 days before.
+
+| Table | Grain |
+| --- | --- |
+| `ops.dq_result` | one row per check per job run per as-of date (status, failing rows, up to 5 failing keys) |
+
+Every result is written before the task fails, so even on a red day the table says what broke. A retry of the same run replaces its own rows.
+
+The check I'd point to first is the balance: every gateway payment in the window must be in that run's results, and every result must have a payment (except `missing_in_gateway`). Together with the unique key on `(as_of_date, txn_id)` that means each payment is counted exactly once. A join that drops rows leaves the rest unique, not null and correctly typed, so the column checks all pass; only the balance catches it.
+
+The uniqueness check on `fact_recon_result` is also the rerun proof: if a rerun ever appended instead of replacing, it fails the next morning.
+
+I wrote the checks myself instead of using Great Expectations (a lot of setup for ten checks) or Lakeflow expectations (only inside declarative pipelines, which this project doesn't use).
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).
@@ -220,7 +239,7 @@ Silver, after bronze (one task per silver table, in parallel):
 databricks bundle run silver_job -t dev -p payflow
 ```
 
-Gold, after silver. With no parameters it runs for today; `backfill_from` replays one run per day so the history looks like a daily schedule built it:
+Gold and the DQ checks, after silver. With no parameters it runs for today; `backfill_from` replays one run per day so the history looks like a daily schedule built it:
 
 ```
 databricks bundle run gold_job -t dev -p payflow
