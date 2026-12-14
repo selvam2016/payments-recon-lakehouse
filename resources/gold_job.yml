@@ -1,4 +1,5 @@
-# Gold job: silver -> star schema and the day's recon results.
+# Gold job: silver -> star schema and the day's recon results, then the data
+# quality checks in conf/dq.yml (dq_check fails the run on a critical check).
 # as_of empty = the job's start date. For history after a bulk upload:
 #   databricks bundle run gold_job --params as_of=2026-12-20,backfill_from=2026-12-02
 # Step 10 chains bronze, silver and gold into one daily job.
@@ -6,7 +7,7 @@ resources:
   jobs:
     gold_job:
       name: payflow-gold-${bundle.target}
-      description: Silver -> gold dimensions, facts and fact_recon_result for one as-of date
+      description: Silver -> gold dimensions, facts and fact_recon_result for one as-of date, then DQ checks
       max_concurrent_runs: 1
       email_notifications:
         on_failure:
@@ -36,6 +37,28 @@ resources:
               - "{{job.parameters.as_of}}"
               - --backfill-from
               - "{{job.parameters.backfill_from}}"
+        - task_key: dq_check
+          depends_on:
+            - task_key: gold_recon
+          environment_key: default
+          # No retry: a failed check fails the same way twice. max_retries: 0
+          # alone wasn't enough on dev; serverless auto-optimization still
+          # retried the failed task, so that's switched off for this task.
+          max_retries: 0
+          disable_auto_optimization: true
+          spark_python_task:
+            python_file: ../notebooks/dq_check.py
+            parameters:
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+              - --as-of
+              - "{{job.parameters.as_of}}"
       environments:
         - environment_key: default
           spec:

@@ -1,0 +1,109 @@
+# Data quality checks, run by the dq task right after gold_recon.
+# The same file for dev and prod: the checks don't change between environments,
+# only the catalog does.
+#
+# severity critical: the result is logged, then the task fails (failure email,
+#                    and I don't trust the dashboard until it's fixed)
+# severity warning:  logged in ops.dq_result only
+#
+# In `where` and `sql`: {layer.table} becomes the full table name for this env;
+# {as_of}, {window_start}, {window_end} and {run_date} are dates of this run.
+# A `sql` check returns the failing rows; zero rows means it passed.
+
+checks:
+  # --- silver: keys ------------------------------------------------------
+  - name: transactions_txn_id_not_null
+    table: silver.transactions
+    type: not_null
+    columns: [txn_id, business_date]
+    key: txn_id
+    severity: critical
+
+  - name: transactions_txn_id_unique
+    table: silver.transactions
+    type: unique
+    columns: [txn_id]
+    severity: critical
+
+  - name: settlement_received_date_not_null
+    # late settled depends on it; null means a file outside a received= folder
+    table: silver.settlement
+    type: not_null
+    columns: [received_date]
+    key: settlement_id
+    severity: critical
+
+  # --- gold: the recon result -------------------------------------------
+  - name: recon_one_row_per_txn_per_run
+    # the rerun proof: a rerun that appended instead of replacing fails here
+    table: gold.fact_recon_result
+    type: unique
+    columns: [as_of_date, txn_id]
+    severity: critical
+
+  - name: recon_break_type_known
+    table: gold.fact_recon_result
+    type: accepted_values
+    column: break_type
+    values_from: gold.dim_break_type.break_type
+    where: "as_of_date = DATE'{as_of}'"
+    key: txn_id
+    severity: critical
+
+  # Balance: unique keys + these two = every gateway payment in the window is in
+  # this run's results exactly once, and nothing else is. A join that drops rows
+  # passes every single-column check; it can't pass this.
+  - name: recon_every_payment_has_a_result
+    type: sql
+    severity: critical
+    sql: |
+      SELECT t.txn_id
+      FROM {silver.transactions} t
+      LEFT ANTI JOIN (
+        SELECT txn_id FROM {gold.fact_recon_result} WHERE as_of_date = DATE'{as_of}'
+      ) r ON r.txn_id = t.txn_id
+      WHERE t.business_date BETWEEN DATE'{window_start}' AND DATE'{window_end}'
+
+  - name: recon_every_result_has_a_payment
+    type: sql
+    severity: critical
+    sql: |
+      SELECT r.txn_id
+      FROM {gold.fact_recon_result} r
+      LEFT ANTI JOIN {silver.transactions} t ON t.txn_id = r.txn_id
+      WHERE r.as_of_date = DATE'{as_of}' AND r.break_type <> 'missing_in_gateway'
+
+  # --- warnings: worth a look, not worth stopping for ---------------------
+  - name: ledger_double_booking_pending
+    # two live ledger entries for one payment; clears when the delete arrives
+    type: sql
+    severity: warning
+    sql: |
+      SELECT txn_id FROM {gold.fact_recon_result}
+      WHERE as_of_date = DATE'{as_of}' AND ledger_entry_count > 1
+
+  - name: recon_missing_in_gateway
+    # bank or ledger has a payment the gateway never sent
+    type: sql
+    severity: warning
+    sql: |
+      SELECT txn_id FROM {gold.fact_recon_result}
+      WHERE as_of_date = DATE'{as_of}' AND break_type = 'missing_in_gateway'
+
+  - name: quarantine_new_rows
+    type: sql
+    severity: warning
+    sql: |
+      SELECT concat(source, ': ', reason, ' in ', _source_file) AS row
+      FROM {bronze.quarantine}
+      WHERE to_date(_ingested_at) = DATE'{run_date}'
+
+  - name: gateway_volume_vs_last_7_days
+    # yesterday's payments against the average of the 7 days before; a missing
+    # hourly file shows up here before finance notices
+    table: silver.transactions
+    type: row_count_change
+    date_column: business_date
+    lookback_days: 7
+    max_change: 0.5
+    severity: warning
