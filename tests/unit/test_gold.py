@@ -11,6 +11,19 @@ from pyspark.sql import functions as F
 
 from generator.config import load_generator_config
 from generator.run import generate, write_outputs
+from recon.ingestion.bronze import quarantine_view_sql
+from recon.ingestion.sources import SOURCES
+from recon.quality.checks import load_checks
+from recon.quality.runner import (
+    DataQualityError,
+    _tables,
+    critical_failures,
+    evaluate,
+    raise_on_critical,
+    run_checks,
+    run_dates,
+    write_results,
+)
 from recon.reconcile.classify import OUTCOMES, RESULT_COLUMNS
 from recon.reconcile.gold import (
     DDL_COLUMNS,
@@ -22,7 +35,7 @@ from recon.reconcile.gold import (
     with_keys,
 )
 from recon.transforms.silver import SILVER, run_table
-from recon.utils.config import table_name
+from recon.utils.config import DEFAULT_CONF_DIR, table_name
 from tests.lakehouse import create_schemas, load_bronze, make_cfg
 
 needs_delta = pytest.mark.skipif(
@@ -95,6 +108,7 @@ def gold(spark, tmp_path_factory):
     cfg = make_cfg(tmp, "g")
     create_schemas(spark, cfg)
     load_bronze(spark, cfg, tmp / "out" / "landing")
+    spark.sql(quarantine_view_sql(cfg, list(SOURCES)))
     for name in SILVER:
         run_table(spark, cfg, name, "silver-1")
     first = ds.days[0].business_date + timedelta(days=1)
@@ -172,3 +186,75 @@ def test_facts_have_one_row_per_grain_and_every_row_keyed(spark, gold):
         assert df.filter("date_key IS NULL OR merchant_sk IS NULL").count() == 0
     dim_date = _t(spark, cfg, "dim_date")
     assert txn.join(dim_date, "date_key", "left_anti").count() == 0
+
+
+# --- data quality on the built tables -----------------------------------------
+
+
+@pytest.fixture(scope="module")
+def dq(spark, gold):
+    cfg, ds, _, _ = gold
+    as_of = ds.days[-1].business_date + timedelta(days=1)  # the daily run after the last day
+    checks = load_checks(DEFAULT_CONF_DIR / "dq.yml")
+    results = run_checks(spark, cfg, checks, as_of, as_of, "dq-1")
+    return cfg, as_of, checks, results
+
+
+@needs_delta
+def test_clean_data_passes_every_critical_check(dq):
+    _, _, checks, results = dq
+    assert len(results) == len(checks)
+    assert critical_failures(results) == []
+    assert not [r for r in results if r["status"] == "error"], results
+    raise_on_critical(results)
+
+
+@needs_delta
+def test_dq_results_are_replaced_on_a_retry(spark, dq):
+    cfg, as_of, checks, results = dq
+    write_results(spark, cfg, results)
+    write_results(spark, cfg, results)  # task retry: same run id
+    table = spark.table(table_name(cfg, "ops", "dq_result"))
+    assert table.filter(f"run_id = 'dq-1' AND as_of_date = '{as_of}'").count() == len(checks)
+    assert table.select("check_name").distinct().count() == len(checks)
+
+
+def _check(name):
+    return next(c for c in load_checks(DEFAULT_CONF_DIR / "dq.yml") if c.name == name)
+
+
+@needs_delta
+def test_a_rerun_that_appended_would_fail_the_uniqueness_check(spark, dq):
+    cfg, as_of, _, _ = dq
+    tables, dates = _tables(cfg), run_dates(cfg, as_of, as_of)
+    fact = tables["gold.fact_recon_result"]
+    spark.sql(
+        f"SELECT * FROM {fact} UNION ALL SELECT * FROM {fact} WHERE as_of_date = DATE'{as_of}'"
+    ).createOrReplaceTempView("appended_twice")
+    out = evaluate(
+        spark,
+        _check("recon_one_row_per_txn_per_run"),
+        {**tables, "gold.fact_recon_result": "appended_twice"},
+        dates,
+    )
+    assert out["failing_rows"] == spark.table(fact).filter(f"as_of_date = '{as_of}'").count()
+
+
+@needs_delta
+def test_dropped_results_fail_the_balance_check_and_stop_the_run(spark, dq):
+    cfg, as_of, _, _ = dq
+    tables, dates = _tables(cfg), run_dates(cfg, as_of, as_of)
+    fact = tables["gold.fact_recon_result"]
+    # what a bad join would leave: every remaining row unique, not null, known type
+    spark.sql(
+        f"SELECT * FROM {fact} WHERE NOT (as_of_date = DATE'{as_of}' AND break_type = 'matched')"
+    ).createOrReplaceTempView("matched_dropped")
+    dropped = {**tables, "gold.fact_recon_result": "matched_dropped"}
+    for name in ("recon_one_row_per_txn_per_run", "recon_break_type_known"):
+        assert evaluate(spark, _check(name), dropped, dates)["failing_rows"] == 0
+    out = evaluate(spark, _check("recon_every_payment_has_a_result"), dropped, dates)
+    assert out["failing_rows"] > 0
+    row = {"check_name": "balance", "severity": "critical", "status": "failed",
+           "failing_rows": out["failing_rows"]}  # fmt: skip
+    with pytest.raises(DataQualityError):
+        raise_on_critical([row])
