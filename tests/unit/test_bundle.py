@@ -74,6 +74,8 @@ def test_dq_runs_after_gold_and_reads_the_same_as_of():
     job = yaml.safe_load((ROOT / "resources" / "gold_job.yml").read_text(encoding="utf-8"))
     tasks = {t["task_key"]: t for t in job["resources"]["jobs"]["gold_job"]["tasks"]}
     assert tasks["dq_check"]["depends_on"] == [{"task_key": "gold_recon"}]
+    # serverless retries a failed task unless retries are set to 0 explicitly
+    assert tasks["dq_check"]["max_retries"] == 0
     params = tasks["dq_check"]["spark_python_task"]["parameters"]
     assert params[params.index("--as-of") + 1] == "{{job.parameters.as_of}}"
     assert (ROOT / "conf" / "dq.yml").exists()  # synced with conf/ to the workspace

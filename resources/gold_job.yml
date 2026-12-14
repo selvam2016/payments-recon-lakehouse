@@ -41,7 +41,9 @@ resources:
           depends_on:
             - task_key: gold_recon
           environment_key: default
-          # no retry: a failed check fails the same way twice
+          # No retry: a failed check fails the same way twice. It has to be an
+          # explicit 0; left out, serverless retries a failed task on its own.
+          max_retries: 0
           spark_python_task:
             python_file: ../notebooks/dq_check.py
             parameters:
