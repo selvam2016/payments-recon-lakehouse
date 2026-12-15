@@ -3,7 +3,8 @@
 Every result goes to ops.dq_result first; then the task fails if a critical
 check failed, so the failure email goes out and the run log says
 DataQualityError. After a backfill it checks the last as-of date only: the
-uniqueness checks cover every run in the table anyway.
+uniqueness checks cover every run in the table anyway. It also (re)creates
+gold.recon_published, the view the dashboard reads.
 """
 
 import argparse
@@ -13,7 +14,12 @@ from pathlib import Path
 from pyspark.sql import SparkSession
 
 from recon.quality.checks import load_checks
-from recon.quality.runner import raise_on_critical, run_checks, write_results
+from recon.quality.runner import (
+    published_view_sql,
+    raise_on_critical,
+    run_checks,
+    write_results,
+)
 from recon.utils.config import load_config
 from recon.utils.run_log import track_run
 
@@ -38,6 +44,8 @@ def main() -> None:
     with track_run(spark, cfg, "gold", "dq_check", args.run_id, as_of) as counts:
         results = run_checks(spark, cfg, checks, as_of, args.run_date, args.run_id)
         write_results(spark, cfg, results)
+        # created here, not in gold: it reads ops.dq_result, which exists from now on
+        spark.sql(published_view_sql(cfg))
         for r in results:
             print(f"{r['severity']:8} {r['status']:6} {r['check_name']}: {r['failing_rows']}")
         counts.update(rows_in=len(checks), rows_out=len(results))

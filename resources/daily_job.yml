@@ -1,0 +1,43 @@
+# Daily job: bronze -> silver -> gold + DQ, one after the other, at 07:00 IST so
+# finance has the result in the morning. Each step calls the layer job that
+# already exists, so there's one definition of every task; the layer jobs can
+# still be run on their own. Repair run reruns a whole layer job, which is safe
+# because every write is idempotent.
+#
+# The schedule is paused in both targets: dev only has generated data, and a
+# daily run with nothing new would spend the Free Edition quota for nothing.
+# To switch it on, set pause_status: UNPAUSED and deploy.
+resources:
+  jobs:
+    daily_job:
+      name: payflow-daily-${bundle.target}
+      description: "Daily reconciliation: bronze, silver, gold and the DQ checks for one as-of date"
+      max_concurrent_runs: 1
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      schedule:
+        quartz_cron_expression: "0 0 7 * * ?"
+        timezone_id: Asia/Kolkata
+        pause_status: PAUSED
+      parameters:
+        # empty = the day the job runs
+        - name: as_of
+          default: ""
+      tasks:
+        - task_key: bronze
+          run_job_task:
+            job_id: ${resources.jobs.bronze_job.id}
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          run_job_task:
+            job_id: ${resources.jobs.silver_job.id}
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          run_job_task:
+            job_id: ${resources.jobs.gold_job.id}
+            job_parameters:
+              as_of: "{{job.parameters.as_of}}"
+              backfill_from: ""
