@@ -1,0 +1,83 @@
+# Backfill: one gold recon run per as-of date from from_date to to_date, oldest
+# first, then the DQ checks once for to_date. For history after a bulk upload
+# or a fix; bronze and silver are incremental and run in the daily job.
+#   databricks bundle run backfill_job -t dev -p payflow --params from_date=2026-12-02,to_date=2026-12-21
+#
+# Each date is its own iteration, so the Jobs UI shows which date failed and a
+# repair reruns only that one. Concurrency is 1: every date writes the same
+# Delta tables, parallel writers would conflict, and Free Edition runs at most
+# 5 tasks at once anyway.
+resources:
+  jobs:
+    backfill_job:
+      name: payflow-backfill-${bundle.target}
+      description: Gold recon for a range of as-of dates, then DQ for the last one
+      max_concurrent_runs: 1
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      parameters:
+        - name: from_date
+          default: ""
+        - name: to_date
+          default: ""
+      tasks:
+        - task_key: plan_dates
+          # standard library only, so no environment (see the notebook)
+          notebook_task:
+            notebook_path: ../notebooks/plan_dates.py
+            base_parameters:
+              from_date: "{{job.parameters.from_date}}"
+              to_date: "{{job.parameters.to_date}}"
+        - task_key: recon_each_date
+          depends_on:
+            - task_key: plan_dates
+          for_each_task:
+            inputs: "{{tasks.plan_dates.values.dates}}"
+            concurrency: 1
+            task:
+              task_key: recon_one_date
+              environment_key: default
+              max_retries: 1
+              min_retry_interval_millis: 10000
+              spark_python_task:
+                python_file: ../notebooks/gold_recon.py
+                parameters:
+                  - --env
+                  - ${bundle.target}
+                  - --conf-dir
+                  - ${workspace.file_path}/conf
+                  - --run-id
+                  - "{{job.run_id}}"
+                  - --run-date
+                  - "{{job.start_time.iso_date}}"
+                  - --as-of
+                  - "{{input}}"
+                  - --backfill-from
+                  - ""
+        - task_key: dq_check
+          depends_on:
+            - task_key: recon_each_date
+          environment_key: default
+          # same as in gold_job: one attempt only
+          max_retries: 0
+          disable_auto_optimization: true
+          spark_python_task:
+            python_file: ../notebooks/dq_check.py
+            parameters:
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+              - --as-of
+              - "{{job.parameters.to_date}}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
