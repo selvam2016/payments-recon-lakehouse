@@ -207,6 +207,22 @@ The uniqueness check on `fact_recon_result` is also the rerun proof: if a rerun 
 
 I wrote the checks myself instead of using Great Expectations (a lot of setup for ten checks) or Lakeflow expectations (only inside declarative pipelines, which this project doesn't use).
 
+## Orchestration
+
+`payflow-daily` runs the whole chain for one as-of date: bronze, then silver, then gold with the DQ checks. Each step is a "run job" task that calls the layer job, so every task is defined once and the layer jobs still run on their own. A repair run reruns a whole layer job rather than one task inside it; that's fine because every write is idempotent. Schedule: 07:00 Asia/Kolkata, so finance has the result in the morning.
+
+The schedule is deployed paused. Dev only holds generated data, and a daily run with nothing new would use the Free Edition quota for nothing. Switching it on is `pause_status: UNPAUSED` in `resources/daily_job.yml` and a deploy.
+
+`payflow-backfill` takes `from_date` and `to_date`. A small notebook turns them into a list of dates, a for-each task runs the gold recon once per date, oldest first, and the DQ checks run once at the end for `to_date`. Each date is its own iteration in the Jobs UI, so a failed date shows up on its own and a repair reruns just that one. Concurrency is 1: every date writes the same Delta tables, so parallel writers would conflict, and Free Edition runs at most 5 tasks at once anyway.
+
+| View | Grain |
+| --- | --- |
+| `gold.recon_published` | one row per transaction, latest outcome up to `published_through` |
+
+This is what the dashboard reads, not `recon_latest`. The recon writes its results before the checks look at them, so on a red day `recon_latest` already has numbers nobody has vouched for. `recon_published` stops at the latest as-of date whose most recent DQ run passed every critical check. A failed day keeps the dashboard on the last good one until the day is fixed and rerun. The DQ task recreates the view because it reads `ops.dq_result`.
+
+I kept this on Lakeflow Jobs rather than Airflow: everything here runs inside one Databricks workspace, and Jobs already has retries, repair runs, parameters and for-each for free. Airflow earns its keep when one schedule has to coordinate several systems.
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).
@@ -244,6 +260,13 @@ Gold and the DQ checks, after silver. With no parameters it runs for today; `bac
 ```
 databricks bundle run gold_job -t dev -p payflow
 databricks bundle run gold_job -t dev -p payflow --params as_of=2026-12-20,backfill_from=2026-12-02
+```
+
+The whole day in one go, and a backfill as one run per date:
+
+```
+databricks bundle run daily_job -t dev -p payflow --params as_of=2026-12-18
+databricks bundle run backfill_job -t dev -p payflow --params from_date=2026-12-02,to_date=2026-12-21
 ```
 
 ## Why Databricks Free Edition
