@@ -19,6 +19,7 @@ from recon.quality.runner import (
     _tables,
     critical_failures,
     evaluate,
+    published_view_sql,
     raise_on_critical,
     run_checks,
     run_dates,
@@ -258,3 +259,33 @@ def test_dropped_results_fail_the_balance_check_and_stop_the_run(spark, dq):
            "failing_rows": out["failing_rows"]}  # fmt: skip
     with pytest.raises(DataQualityError):
         raise_on_critical([row])
+
+
+@needs_delta
+def test_recon_published_stops_at_the_last_day_that_passed(spark, gold, dq):
+    cfg, ds, runs, _ = gold
+    _, as_of, _, results = dq
+    later = max(runs)  # a later run that exists in fact_recon_result
+    write_results(spark, cfg, results)  # as_of passed
+    view = table_name(cfg, "gold", "recon_published")
+
+    def bad(run_id, status, minutes):
+        # checked_at tells the view which run of a date is the latest
+        at = results[0]["checked_at"] + timedelta(minutes=minutes)
+        return [dict(r, run_id=run_id, as_of_date=later, checked_at=at,
+                     status=status if r["severity"] == "critical" else "passed")
+                for r in results]  # fmt: skip
+
+    write_results(spark, cfg, bad("red-run", "failed", 1))
+    spark.sql(published_view_sql(cfg))
+    pub = spark.table(view)
+    assert {r[0] for r in pub.select("published_through").distinct().collect()} == {as_of}
+    assert pub.filter(f"as_of_date > DATE'{as_of}'").count() == 0
+    assert pub.count() == pub.select("txn_id").distinct().count()
+
+    # fixed and rerun: the same date passes, and the view moves forward
+    write_results(spark, cfg, bad("repair-run", "passed", 2))
+    latest = spark.table(table_name(cfg, "gold", "recon_latest"))
+    assert {r[0] for r in spark.table(view).select("published_through").distinct().collect()} \
+        == {later}  # fmt: skip
+    assert spark.table(view).count() == latest.count()
