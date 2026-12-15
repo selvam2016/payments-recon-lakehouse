@@ -20,6 +20,7 @@ from recon.quality.checks import (
     volume_change,
 )
 from recon.reconcile.classify import recon_window
+from recon.reconcile.gold import DDL_COLUMNS
 from recon.utils.config import table_name
 
 SAMPLE_SIZE = 5
@@ -50,6 +51,7 @@ _KNOWN_TABLES = {
         "fact_settlement",
         "fact_recon_result",
         "recon_latest",
+        "recon_published",
     ),
 }
 
@@ -200,3 +202,45 @@ def raise_on_critical(results: list[dict]) -> None:
     if bad:
         names = ", ".join(f"{r['check_name']} ({r['status']}, {r['failing_rows']})" for r in bad)
         raise DataQualityError(f"{len(bad)} critical check(s) failed: {names}")
+
+
+PUBLISHED_GRAIN = (
+    "Grain: one row per transaction, latest outcome up to the last as-of date that passed DQ"
+)
+
+
+def published_view_sql(cfg: dict) -> str:
+    """gold.recon_published: what the dashboard reads, only up to the last as-of
+    date whose checks passed.
+
+    A recon run writes its results before dq_check looks at them, so on a red day
+    recon_latest already holds numbers nobody has vouched for. This view stops at
+    published_through: the latest as-of date whose most recent DQ run had no
+    critical failure. A passing run vouches for everything up to its date (the
+    uniqueness check covers the whole table), so a later failed day keeps the
+    dashboard on the last good one until it's fixed and rerun.
+    """
+    cols = ", ".join(DDL_COLUMNS["fact_recon_result"])
+    return f"""
+        CREATE OR REPLACE VIEW {table_name(cfg, "gold", "recon_published")}
+        COMMENT '{PUBLISHED_GRAIN}'
+        AS WITH runs AS (
+            SELECT as_of_date, run_id, max(checked_at) AS checked_at,
+                   sum(CASE WHEN severity = 'critical' AND status <> 'passed' THEN 1 ELSE 0 END)
+                       AS critical_failures
+            FROM {table_name(cfg, "ops", "dq_result")}
+            GROUP BY as_of_date, run_id
+        ), latest AS (
+            SELECT as_of_date, critical_failures,
+                   row_number() OVER (PARTITION BY as_of_date ORDER BY checked_at DESC) AS rn
+            FROM runs
+        ), cutoff AS (
+            SELECT max(as_of_date) AS published_through
+            FROM latest WHERE rn = 1 AND critical_failures = 0
+        )
+        SELECT {cols}, published_through FROM (
+            SELECT f.*, c.published_through,
+                   row_number() OVER (PARTITION BY f.txn_id ORDER BY f.as_of_date DESC) AS rn
+            FROM {table_name(cfg, "gold", "fact_recon_result")} f
+            JOIN cutoff c ON f.as_of_date <= c.published_through
+        ) WHERE rn = 1"""
