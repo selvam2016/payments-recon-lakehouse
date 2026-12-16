@@ -80,3 +80,41 @@ def test_dq_runs_after_gold_and_reads_the_same_as_of():
     params = tasks["dq_check"]["spark_python_task"]["parameters"]
     assert params[params.index("--as-of") + 1] == "{{job.parameters.as_of}}"
     assert (ROOT / "conf" / "dq.yml").exists()  # synced with conf/ to the workspace
+
+
+def _jobs():
+    jobs = {}
+    for path in (ROOT / "resources").glob("*_job.yml"):
+        jobs.update(yaml.safe_load(path.read_text(encoding="utf-8"))["resources"]["jobs"])
+    return jobs
+
+
+def test_prod_deploys_only_from_main():
+    # production mode + git.branch makes `bundle deploy -t prod` fail on any
+    # other branch, so prod only gets code that was merged after CI passed
+    prod = _bundle()["targets"]["prod"]
+    assert prod["mode"] == "production"
+    assert prod["git"]["branch"] == "main"
+
+
+def test_prod_root_path_has_no_hardcoded_user():
+    root = _bundle()["targets"]["prod"]["workspace"]["root_path"]
+    assert "${workspace.current_user.userName}" in root
+    assert "@" not in root.replace("${workspace.current_user.userName}", "")
+
+
+def test_dev_is_not_production_mode():
+    assert _bundle()["targets"]["dev"].get("mode") != "production"
+
+
+def test_every_schedule_is_paused():
+    # zero-cost rule: nothing runs on its own until I unpause it on purpose
+    schedules = {name: job["schedule"] for name, job in _jobs().items() if "schedule" in job}
+    assert schedules, "expected at least the daily job to have a schedule"
+    assert {s["pause_status"] for s in schedules.values()} == {"PAUSED"}
+
+
+def test_only_the_daily_job_schedules_pipeline_work():
+    # a second schedule on a layer job could run it twice at the same time
+    scheduled = {name for name, job in _jobs().items() if "schedule" in job}
+    assert scheduled <= {"daily_job", "smoke_job"}
