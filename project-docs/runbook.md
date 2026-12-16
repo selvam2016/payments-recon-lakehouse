@@ -1,0 +1,59 @@
+# Runbook
+
+What I do when something needs doing in dev or prod. Commands assume the CLI profile `payflow` and that I've run `databricks auth login --profile payflow`.
+
+## Release to prod
+
+Only from `main`, after the PR is merged and CI is green on main.
+
+```
+git checkout main
+git pull
+git status                                   # must be clean
+uv run pytest
+databricks bundle validate -t prod -p payflow
+databricks bundle deploy -t prod -p payflow
+```
+
+If deploy says the branch doesn't match, I'm not on `main`. Don't use `--force`; switch branch.
+
+After a deploy, run one day and check it:
+
+```
+databricks bundle run daily_job -t prod -p payflow --params as_of=<YYYY-MM-DD>
+```
+
+```sql
+SELECT published_through, break_type, count(*) FROM payflow_prod.gold.recon_published GROUP BY ALL ORDER BY 2;
+SELECT job, task, run_date, status, rows_in, rows_out, error_class FROM payflow_prod.ops.job_run ORDER BY started_at DESC LIMIT 10;
+```
+
+Rolling back: check out the last good commit on a branch, revert the bad commit through a PR, merge, deploy again. Data needs no rollback step for a code-only change: every write replaces its own date window, so rerunning the affected as-of dates with the fixed code overwrites the bad results.
+
+## Daily run failed
+
+1. Read the failure email and open the run: which task is red (bronze, silver or gold)?
+2. `ops.job_run` has the error class per task. For gold, `ops.dq_result` shows which check failed and up to 5 sample keys:
+
+   ```sql
+   SELECT severity, status, check_name, failing_rows, sample FROM payflow_prod.ops.dq_result
+   WHERE run_id = '<run id>' ORDER BY severity, check_name;
+   ```
+
+3. Finance is safe in the meantime: `gold.recon_published` stays on the last day that passed.
+4. Fix the cause (data or code). If code, it goes through a PR and a prod deploy first.
+5. Repair the run in the UI (Jobs & Pipelines → payflow-daily-prod → the failed run → Repair run). Only the failed task and what it skipped run again. If the repair happens on a later day and the run had no `as_of`, set `as_of` to the original day in the repair dialog.
+
+## Backfill a date range
+
+After a bulk upload or a fix to the recon logic:
+
+```
+databricks bundle run backfill_job -t prod -p payflow --params from_date=<YYYY-MM-DD>,to_date=<YYYY-MM-DD>
+```
+
+One iteration per date, oldest first, then DQ for `to_date`. A failed date shows up as its own iteration; repair reruns only that one.
+
+## Turning the schedule on
+
+Every schedule is deployed paused. To run daily at 07:00 IST, set `pause_status: UNPAUSED` in `resources/daily_job.yml`, merge, deploy. Pause it again (same way) before a break so the Free Edition quota isn't spent on runs nobody reads.

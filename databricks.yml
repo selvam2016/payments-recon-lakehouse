@@ -32,7 +32,17 @@ targets:
       # serverless environment can keep an older wheel with the same version.
       artifacts_dynamic_version: true
 
+  # Production mode: the CLI refuses to deploy unless the checked-out branch is
+  # main, so prod only ever gets merged code that passed CI. It also stops a
+  # deploy from pausing or renaming anything the way development mode would.
   prod:
+    mode: production
+    git:
+      branch: main
+    # Production mode needs an explicit path so only one copy is ever deployed.
+    # Same folder the bundle used before, so existing jobs are updated in place.
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     variables:
       catalog: payflow_prod
     presets:

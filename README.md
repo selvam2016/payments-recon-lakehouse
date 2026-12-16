@@ -269,6 +269,33 @@ databricks bundle run daily_job -t dev -p payflow --params as_of=2026-12-18
 databricks bundle run backfill_job -t dev -p payflow --params from_date=2026-12-02,to_date=2026-12-21
 ```
 
+## How a change reaches prod
+
+```
+feature branch ──PR──► CI (lint + tests) ──merge──► main ──laptop──► bundle deploy -t dev ──► run, check
+                                                                └──► bundle deploy -t prod ──► run, check
+```
+
+1. Every change goes on a branch and through a PR. CI (`.github/workflows/ci.yml`) runs `uv sync --locked`, ruff and pytest on the PR and again on main after the merge. It has no Databricks credentials: it can't deploy, and nothing that could leak sits in GitHub secrets. `main` only accepts a merge once CI is green.
+2. I deploy dev from my laptop with my own OAuth login, run the jobs there and check the numbers.
+3. Prod is deployed from the same laptop, from `main` only. The prod target is in production mode with `git.branch: main`, so `bundle deploy -t prod` on any other branch fails before it touches the workspace. That keeps "what's in prod" equal to "what's merged and tested".
+
+Dev and prod are separate catalogs (`payflow_dev`, `payflow_prod`) in the same workspace. Code is the same, `conf/<env>.yml` picks the catalog and volumes, and a test checks that the bundle and the conf files name the same schemas and volumes. A dev run can't write a prod table because it never gets the prod catalog name.
+
+Why not deploy from CI: that needs a Databricks identity in GitHub. A personal access token in secrets is a long-lived credential that can leak. The better way is a service principal with GitHub OIDC federation (short-lived tokens, nothing stored), but that's set up at the account level, which Free Edition doesn't give me. On a paid workspace that's what I'd use, with the same bundle.
+
+Releasing to prod:
+
+```
+git checkout main
+git pull
+databricks bundle validate -t prod -p payflow
+databricks bundle deploy -t prod -p payflow
+databricks bundle run daily_job -t prod -p payflow --params as_of=<YYYY-MM-DD>
+```
+
+Every schedule is deployed paused (a test checks it). Only `payflow-daily` has one; the layer jobs are run by it.
+
 ## Why Databricks Free Edition
 
 I wanted the project to cost nothing to build and keep running. Free Edition gives me real Databricks: serverless jobs, Delta, Auto Loader with `availableNow`, Unity Catalog and dashboards. Landing files and checkpoints live in Unity Catalog volumes. Every path and catalog name comes from `conf/`, so nothing environment-specific is hardcoded in the pipeline code.
