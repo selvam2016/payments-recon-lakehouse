@@ -2,17 +2,14 @@
 # Free Edition limit of 5 running at once), then the quarantine view.
 # Each task retries once: when a source adds a column, Auto Loader stops the
 # stream on purpose after recording the new schema, and the retry carries on.
-# I run it by hand for now; the daily schedule stays paused until step 10.
+# No schedule of its own: payflow-daily runs it first every morning (daily_job.yml),
+# so a second schedule here could load bronze twice at the same time.
 resources:
   jobs:
     bronze_job:
       name: payflow-bronze-${bundle.target}
       description: Landing volume -> bronze Delta tables, plus the quarantine view
       max_concurrent_runs: 1
-      schedule:
-        quartz_cron_expression: "0 30 6 * * ?"   # 06:30 daily
-        timezone_id: Asia/Kolkata
-        pause_status: PAUSED
       email_notifications:
         on_failure:
           - ${workspace.current_user.userName}
