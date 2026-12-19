@@ -223,6 +223,28 @@ This is what the dashboard reads, not `recon_latest`. The recon writes its resul
 
 I kept this on Lakeflow Jobs rather than Airflow: everything here runs inside one Databricks workspace, and Jobs already has retries, repair runs, parameters and for-each for free. Airflow earns its keep when one schedule has to coordinate several systems.
 
+## Governance
+
+Full card numbers never enter this project; the gateway sends the last 4 digits. The sensitive columns are `bank_account` (merchant payouts) and `card_last4`.
+
+| Who | Can read | `bank_account` | `card_last4` |
+| --- | --- | --- | --- |
+| Analysts (`payflow_analysts`) | `payflow_prod.gold` only | last 4 digits, through `gold.dim_merchant` | no access |
+| Anyone given silver access later | what they're granted | `XXXX` + last 4 digits | `****` |
+| Engineers (`payflow_engineers`) | everything | full value | real value |
+
+The masks are Unity Catalog column masks on `silver.dim_merchant` and `silver.transactions`, so they apply to every query on those tables. A masked view alone would only protect people who use the view. Bronze isn't masked: it's the raw copy silver streams from, and nobody outside engineering gets a grant on it. The columns are tagged `pii` in both layers.
+
+It's all applied by one job, `src/recon/governance/access.py`:
+
+```
+databricks bundle run governance_job -t dev -p payflow
+```
+
+The job first checks that its user is in the engineers group, and stops before changing anything if not: otherwise it would hide real values from the pipeline itself. At the end it fails if analysts hold any catalog or schema privilege outside gold, which catches a grant made by hand in the UI. It doesn't look for grants on single tables.
+
+The masks are plain `CASE` expressions because Delta MERGE doesn't accept a mask with aggregates or nested policies. Masked tables also lose time travel; nothing here depends on it.
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).

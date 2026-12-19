@@ -54,6 +54,16 @@ databricks bundle run backfill_job -t prod -p payflow --params from_date=<YYYY-M
 
 One iteration per date, oldest first, then DQ for `to_date`. A failed date shows up as its own iteration; repair reruns only that one.
 
+## Access and masks
+
+The groups (`payflow_engineers`, and the analysts group in `conf/<env>.yml`) are created in the workspace settings, and my user must be in `payflow_engineers`. Then:
+
+```
+databricks bundle run governance_job -t prod -p payflow
+```
+
+Run it again after a silver table has been dropped and recreated: a new table starts without masks. If the job says analysts can do more than read gold, revoke what it lists and rerun it.
+
 ## Turning the schedule on
 
 Every schedule is deployed paused. To run daily at 07:00 IST, set `pause_status: UNPAUSED` in `resources/daily_job.yml`, merge, deploy. Pause it again (same way) before a break so the Free Edition quota isn't spent on runs nobody reads.
