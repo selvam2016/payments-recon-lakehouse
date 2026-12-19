@@ -247,9 +247,42 @@ The masks are plain `CASE` expressions because Delta MERGE doesn't accept a mask
 
 On dev I replayed the merchant and transaction merges with the masks on: no rows changed, and the stored bank accounts had the same checksum before and after. Outside the engineers group, even as the table owner, I only got masked values. I haven't tested an analyst being refused silver, because that needs a second user.
 
-Lineage for `fact_recon_result`, from the landing files to the views finance reads. Unity Catalog records it from the queries the jobs run; I didn't write any of it. (Owner names removed from the screenshot.)
+Lineage for `fact_recon_result`, from the landing files to the views finance reads:
 
-![Lineage of gold.fact_recon_result](project-docs/images/lineage.png)
+```mermaid
+flowchart LR
+  subgraph landing
+    f1[settlement files]
+    f2[gateway files]
+    f3[ledger files]
+    f4[merchant files]
+  end
+  subgraph bronze
+    b1[settlement_raw]
+    b2[gateway_raw]
+    b3[ledger_raw]
+    b4[merchants_raw]
+  end
+  subgraph silver
+    s1[settlement]
+    s2[transactions]
+    s3[ledger]
+    s4[dim_merchant]
+  end
+  subgraph gold
+    g1[fact_recon_result]
+    g2[recon_published]
+    g3[recon_latest]
+  end
+  f1 --> b1 --> s1 --> g1
+  f2 --> b2 --> s2 --> g1
+  f3 --> b3 --> s3 --> g1
+  f4 --> b4 --> s4 --> g1
+  g1 --> g2
+  g1 --> g3
+```
+
+I redrew it from the graph Unity Catalog records by itself from the queries the jobs run. The [original screenshot](project-docs/images/lineage.png) also shows the columns (owner names removed; open it at full size).
 
 ## Deploying
 
