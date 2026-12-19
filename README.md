@@ -245,6 +245,12 @@ The job first checks that its user is in the engineers group, and stops before c
 
 The masks are plain `CASE` expressions because Delta MERGE doesn't accept a mask with aggregates or nested policies. Masked tables also lose time travel; nothing here depends on it.
 
+On dev I replayed the merchant and transaction merges with the masks on: no rows changed, and the stored bank accounts had the same checksum before and after. Outside the engineers group, even as the table owner, I only got masked values. I haven't tested an analyst being refused silver, because that needs a second user.
+
+Lineage for `fact_recon_result`, from the landing files to the views finance reads. Unity Catalog records it from the queries the jobs run; I didn't write any of it. (Owner names removed from the screenshot.)
+
+![Lineage of gold.fact_recon_result](project-docs/images/lineage.png)
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).
