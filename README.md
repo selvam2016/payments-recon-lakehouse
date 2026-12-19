@@ -223,6 +223,67 @@ This is what the dashboard reads, not `recon_latest`. The recon writes its resul
 
 I kept this on Lakeflow Jobs rather than Airflow: everything here runs inside one Databricks workspace, and Jobs already has retries, repair runs, parameters and for-each for free. Airflow earns its keep when one schedule has to coordinate several systems.
 
+## Governance
+
+Full card numbers never enter this project; the gateway sends the last 4 digits. The sensitive columns are `bank_account` (merchant payouts) and `card_last4`.
+
+| Who | Can read | `bank_account` | `card_last4` |
+| --- | --- | --- | --- |
+| Analysts (`payflow_analysts`) | `payflow_prod.gold` only | last 4 digits, through `gold.dim_merchant` | no access |
+| Anyone given silver access later | what they're granted | `XXXX` + last 4 digits | `****` |
+| Engineers (`payflow_engineers`) | everything | full value | real value |
+
+The masks are Unity Catalog column masks on `silver.dim_merchant` and `silver.transactions`, so they apply to every query on those tables. A masked view alone would only protect people who use the view. Bronze isn't masked: it's the raw copy silver streams from, and nobody outside engineering gets a grant on it. The columns are tagged `pii` in both layers.
+
+It's all applied by one job, `src/recon/governance/access.py`:
+
+```
+databricks bundle run governance_job -t dev -p payflow
+```
+
+The job first checks that its user is in the engineers group, and stops before changing anything if not: otherwise it would hide real values from the pipeline itself. At the end it fails if analysts hold any catalog or schema privilege outside gold, which catches a grant made by hand in the UI. It doesn't look for grants on single tables. `BROWSE` is allowed: Unity Catalog gives it to all account users on a catalog created in the UI, and it shows table names, comments and tags but no rows.
+
+The masks are plain `CASE` expressions because Delta MERGE doesn't accept a mask with aggregates or nested policies. Masked tables also lose time travel; nothing here depends on it.
+
+On dev I replayed the merchant and transaction merges with the masks on: no rows changed, and the stored bank accounts had the same checksum before and after. Outside the engineers group, even as the table owner, I only got masked values. I haven't tested an analyst being refused silver, because that needs a second user.
+
+Lineage for `fact_recon_result`, from the landing files to the views finance reads:
+
+```mermaid
+flowchart LR
+  subgraph landing
+    f1[settlement files]
+    f2[gateway files]
+    f3[ledger files]
+    f4[merchant files]
+  end
+  subgraph bronze
+    b1[settlement_raw]
+    b2[gateway_raw]
+    b3[ledger_raw]
+    b4[merchants_raw]
+  end
+  subgraph silver
+    s1[settlement]
+    s2[transactions]
+    s3[ledger]
+    s4[dim_merchant]
+  end
+  subgraph gold
+    g1[fact_recon_result]
+    g2[recon_published]
+    g3[recon_latest]
+  end
+  f1 --> b1 --> s1 --> g1
+  f2 --> b2 --> s2 --> g1
+  f3 --> b3 --> s3 --> g1
+  f4 --> b4 --> s4 --> g1
+  g1 --> g2
+  g1 --> g3
+```
+
+I redrew it from the graph Unity Catalog records by itself from the queries the jobs run. The [original screenshot](project-docs/images/lineage.png) also shows the columns (owner names removed; open it at full size).
+
 ## Deploying
 
 One-time setup: create the catalogs `payflow_dev` and `payflow_prod` in Catalog Explorer (Free Edition only lets the UI create catalogs on Default Storage).

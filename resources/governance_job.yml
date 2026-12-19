@@ -1,0 +1,39 @@
+# Governance job: column masks, PII tags and the analysts' read access to gold
+# (src/recon/governance/access.py). I run it by hand after the first load and
+# after a table has been recreated; masks and grants stay in place between runs,
+# so it isn't part of the daily job.
+#
+# The groups in conf/<env>.yml must exist first, with my user in the engineers
+# group. The job checks that before it changes anything.
+resources:
+  jobs:
+    governance_job:
+      name: payflow-governance-${bundle.target}
+      description: Column masks, PII tags and analyst grants
+      max_concurrent_runs: 1
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tasks:
+        - task_key: apply_governance
+          environment_key: default
+          # a missing group or an extra grant fails the same way twice
+          max_retries: 0
+          disable_auto_optimization: true
+          spark_python_task:
+            python_file: ../notebooks/apply_governance.py
+            parameters:
+              - --env
+              - ${bundle.target}
+              - --conf-dir
+              - ${workspace.file_path}/conf
+              - --run-id
+              - "{{job.run_id}}"
+              - --run-date
+              - "{{job.start_time.iso_date}}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
