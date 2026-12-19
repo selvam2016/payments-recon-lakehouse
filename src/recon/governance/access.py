@@ -84,16 +84,21 @@ def grant_statements(cfg: dict) -> list[str]:
     ]
 
 
-def extra_privileges(grants: Iterable[tuple[str, str]]) -> list[str]:
-    """Privileges analysts hold outside gold, from (action, object) pairs.
+# Held outside gold without giving access to any data. SHOW GRANTS also lists what
+# comes from elsewhere: USE CATALOG is inherited by every schema, and Unity Catalog
+# gives all account users BROWSE on a catalog created in the UI. BROWSE shows that
+# a table exists (names, comments, tags), never its rows.
+NO_DATA_ACCESS = {"USE CATALOG", "BROWSE"}
 
-    USE CATALOG is the one thing they need there; SHOW GRANTS on a schema also
-    lists what's inherited from the catalog, so it can turn up on any of them."""
+
+def extra_privileges(grants: Iterable[tuple[str, str]]) -> list[str]:
+    """Privileges that go beyond reading gold, from (action, object) pairs held
+    outside the gold schema."""
     return sorted(
         {
             f"{action} on {obj}"
             for action, obj in grants
-            if action.replace("_", " ") != "USE CATALOG"
+            if action.replace("_", " ") not in NO_DATA_ACCESS
         }
     )
 

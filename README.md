@@ -241,7 +241,7 @@ It's all applied by one job, `src/recon/governance/access.py`:
 databricks bundle run governance_job -t dev -p payflow
 ```
 
-The job first checks that its user is in the engineers group, and stops before changing anything if not: otherwise it would hide real values from the pipeline itself. At the end it fails if analysts hold any catalog or schema privilege outside gold, which catches a grant made by hand in the UI. It doesn't look for grants on single tables.
+The job first checks that its user is in the engineers group, and stops before changing anything if not: otherwise it would hide real values from the pipeline itself. At the end it fails if analysts hold any catalog or schema privilege outside gold, which catches a grant made by hand in the UI. It doesn't look for grants on single tables. `BROWSE` is allowed: Unity Catalog gives it to all account users on a catalog created in the UI, and it shows table names, comments and tags but no rows.
 
 The masks are plain `CASE` expressions because Delta MERGE doesn't accept a mask with aggregates or nested policies. Masked tables also lose time travel; nothing here depends on it.
 

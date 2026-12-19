@@ -103,16 +103,16 @@ def test_stops_before_any_change_when_the_runner_is_not_an_engineer():
 
 
 def test_runs_every_statement_and_passes_when_analysts_only_have_gold():
-    cfg = load_config("dev")
-    inherited = {"SCHEMA payflow_dev.silver": ["USE CATALOG"]}
-    spark = FakeSpark(grants={"CATALOG payflow_dev": ["USE CATALOG"], **inherited})
-    counts = access.apply_governance(spark, cfg)
+    # what dev really returned: BROWSE comes from "account users"
+    no_data = ["USE CATALOG", "BROWSE"]
+    spark = FakeSpark(grants={"CATALOG payflow_dev": no_data, "SCHEMA payflow_dev.silver": no_data})
+    counts = access.apply_governance(spark, load_config("dev"))
     assert counts["rows_out"] == len(spark.changes())
 
 
 def test_a_grant_outside_gold_fails_the_job():
-    spark = FakeSpark(grants={"SCHEMA payflow_dev.silver": ["SELECT"]})
-    with pytest.raises(access.GovernanceError, match="SELECT on SCHEMA payflow_dev.silver"):
+    spark = FakeSpark(grants={"SCHEMA payflow_dev.silver": ["BROWSE", "SELECT"]})
+    with pytest.raises(access.GovernanceError, match="gold: SELECT on SCHEMA payflow_dev.silver"):
         access.apply_governance(spark, load_config("dev"))
 
 
