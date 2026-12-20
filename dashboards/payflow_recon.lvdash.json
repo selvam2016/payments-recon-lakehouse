@@ -266,10 +266,11 @@
               "encodings": {
                 "value": {
                   "fieldName": "sum(value_inr)",
-                  "displayName": "Value in question",
+                  "displayName": "Value in question (INR)",
                   "format": {
                     "type": "number-currency",
                     "currencyCode": "INR",
+                    "abbreviation": "none",
                     "decimalPlaces": {
                       "type": "exact",
                       "places": 0
@@ -279,7 +280,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Value in question",
+                "title": "Value in question (INR)",
                 "showDescription": true,
                 "description": "Mismatch: the difference only. Duplicate: each extra copy. Missing: the whole payment"
               }
@@ -456,6 +457,7 @@
                   "format": {
                     "type": "number-currency",
                     "currencyCode": "INR",
+                    "abbreviation": "none",
                     "decimalPlaces": {
                       "type": "exact",
                       "places": 0
