@@ -78,8 +78,9 @@ def dim_merchant_view_sql(cfg: dict) -> str:
 def recon_latest_view_sql(cfg: dict) -> str:
     """Each transaction's outcome from the most recent run that checked it.
 
-    This is what the dashboard reads. History stays in fact_recon_result, so I can
-    still see that a payment was missing on the 12th and late settled on the 13th.
+    For engineers: it includes days that failed their checks, so the dashboard reads
+    recon_published instead. History stays in fact_recon_result, so I can still see
+    that a payment was missing on the 12th and late settled on the 13th.
     """
     cols = ", ".join(c for c in DDL_COLUMNS["fact_recon_result"])
     return f"""
