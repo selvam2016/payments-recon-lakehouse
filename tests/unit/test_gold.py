@@ -19,12 +19,12 @@ from recon.quality.runner import (
     _tables,
     critical_failures,
     evaluate,
-    published_view_sql,
     raise_on_critical,
     run_checks,
     run_dates,
     write_results,
 )
+from recon.quality.serving import serving_views_sql
 from recon.reconcile.classify import OUTCOMES, RESULT_COLUMNS
 from recon.reconcile.gold import (
     DDL_COLUMNS,
@@ -277,11 +277,17 @@ def test_recon_published_stops_at_the_last_day_that_passed(spark, gold, dq):
                 for r in results]  # fmt: skip
 
     write_results(spark, cfg, bad("red-run", "failed", 1))
-    spark.sql(published_view_sql(cfg))
+    for statement in serving_views_sql(cfg):
+        spark.sql(statement)
     pub = spark.table(view)
     assert {r[0] for r in pub.select("published_through").distinct().collect()} == {as_of}
     assert pub.filter(f"as_of_date > DATE'{as_of}'").count() == 0
     assert pub.count() == pub.select("txn_id").distinct().count()
+
+    # finance can see why the dashboard stopped moving
+    status = spark.table(table_name(cfg, "gold", "recon_status")).filter("is_latest").first()
+    assert (status.as_of_date, status.checks_status) == (later, "failed")
+    assert status.published_through == as_of
 
     # fixed and rerun: the same date passes, and the view moves forward
     write_results(spark, cfg, bad("repair-run", "passed", 2))
@@ -289,3 +295,8 @@ def test_recon_published_stops_at_the_last_day_that_passed(spark, gold, dq):
     assert {r[0] for r in spark.table(view).select("published_through").distinct().collect()} \
         == {later}  # fmt: skip
     assert spark.table(view).count() == latest.count()
+
+    # every break is in recon_breaks exactly once, whatever it joins
+    broken = latest.filter(F.col("break_type").isin([o.code for o in OUTCOMES if o.is_break]))
+    breaks = spark.table(table_name(cfg, "gold", "recon_breaks"))
+    assert breaks.count() == broken.count() == breaks.select("txn_id").distinct().count()

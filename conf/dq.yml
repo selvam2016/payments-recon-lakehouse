@@ -90,6 +90,19 @@ checks:
       SELECT txn_id FROM {gold.fact_recon_result}
       WHERE as_of_date = DATE'{as_of}' AND break_type = 'missing_in_gateway'
 
+  - name: bank_file_arrived
+    # Yesterday's bank file is due today. Often 1-3 days late, so a late one is
+    # normal and the recon handles it; the dashboard shows it, so nobody reads a
+    # day full of "missing in settlement" as a day full of lost payments.
+    type: sql
+    severity: warning
+    sql: |
+      SELECT DATE'{window_end}' AS business_date
+      WHERE NOT EXISTS (
+        SELECT 1 FROM {silver.settlement}
+        WHERE txn_date = DATE'{window_end}' AND received_date <= DATE'{as_of}'
+      )
+
   - name: quarantine_new_rows
     type: sql
     severity: warning

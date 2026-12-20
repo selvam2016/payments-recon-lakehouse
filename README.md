@@ -193,7 +193,7 @@ One simplification: the as-of cut applies to bank arrival only. Gateway and ledg
 The checks live in `conf/dq.yml`, one entry per check: the table, the type (not null, unique, accepted values, row count change, or a SQL query that returns the failing rows) and a severity. The `dq_check` task runs them after `gold_recon`, in the same job.
 
 - **critical**: the result is logged, then the task fails, so I get the failure email and the run log says `DataQualityError`. Wrong keys or a broken balance mean the morning numbers can't be trusted.
-- **warning**: logged only. Worth a look, not worth stopping finance's report for: a double booking whose delete hasn't arrived, a bank line the gateway never sent, newly quarantined rows, or yesterday's payment count more than 50% off the 7 days before.
+- **warning**: logged only. Worth a look, not worth stopping finance's report for: a double booking whose delete hasn't arrived, yesterday's bank file not here yet, a bank line the gateway never sent, newly quarantined rows, or yesterday's payment count more than 50% off the 7 days before.
 
 | Table | Grain |
 | --- | --- |
@@ -205,7 +205,7 @@ The check I'd point to first is the balance: every gateway payment in the window
 
 The uniqueness check on `fact_recon_result` is also the rerun proof: if a rerun ever appended instead of replacing, it fails the next morning.
 
-I wrote the checks myself instead of using Great Expectations (a lot of setup for ten checks) or Lakeflow expectations (only inside declarative pipelines, which this project doesn't use).
+I wrote the checks myself instead of using Great Expectations (a lot of setup for twelve checks) or Lakeflow expectations (only inside declarative pipelines, which this project doesn't use).
 
 ## Orchestration
 
@@ -219,9 +219,36 @@ The schedule is deployed paused. Dev only holds generated data, and a daily run 
 | --- | --- |
 | `gold.recon_published` | one row per transaction, latest outcome up to `published_through` |
 
-This is what the dashboard reads, not `recon_latest`. The recon writes its results before the checks look at them, so on a red day `recon_latest` already has numbers nobody has vouched for. `recon_published` stops at the latest as-of date whose most recent DQ run passed every critical check. A failed day keeps the dashboard on the last good one until the day is fixed and rerun. The DQ task recreates the view because it reads `ops.dq_result`.
+The dashboard is built on this, not on `recon_latest`. The recon writes its results before the checks look at them, so on a red day `recon_latest` already has numbers nobody has vouched for. `recon_published` stops at the latest as-of date whose most recent DQ run passed every critical check. A failed day keeps the dashboard on the last good one until the day is fixed and rerun. The DQ task recreates the view because it reads `ops.dq_result`.
 
 I kept this on Lakeflow Jobs rather than Airflow: everything here runs inside one Databricks workspace, and Jobs already has retries, repair runs, parameters and for-each for free. Airflow earns its keep when one schedule has to coordinate several systems.
+
+## Dashboard and alerts
+
+The dashboard is a file in the repo (`dashboards/payflow_recon.lvdash.json`) and deploys with the bundle, so dev and prod get the same one. It shows how far results are published, whether the last run passed and the bank file came, breaks per day by type, the rupees in question, how old the breaks are, and the merchants with the most. A second page lists every break.
+
+![Dashboard on dev data](project-docs/images/dashboard.png)
+
+| View | Grain |
+| --- | --- |
+| `gold.recon_breaks` | one row per transaction that is a break in `recon_published` |
+| `gold.recon_status` | one row per as-of date that was checked, from its most recent DQ run |
+
+The rules live in these views, not in chart queries, so they're tested (`src/recon/quality/serving.py`). Value in question:
+
+- amount mismatch: the difference only, the rest of the payment is fine
+- duplicate: one payment amount per extra copy
+- missing in the bank file or the ledger: the whole payment, in INR
+
+A foreign payment with no bank or ledger amount has no rupee value. It's counted separately instead of being added up as if dollars were rupees. Late settled isn't counted: the money arrived.
+
+Alerts are job email notifications. Every job mails me when it fails, and a failed critical check fails the job. A late bank file only logs a warning and shows on the dashboard: files are often 1 to 3 days late, so an email each time would teach me to ignore the emails.
+
+A failed daily run sends two emails: one from the gold job, naming the task that failed, and one from the daily job that called it. I kept both. The layer jobs also run on their own, and then theirs is the only email.
+
+I tested a red day on dev by copying one result row. The uniqueness check failed, the dashboard stayed on the day before, and after the rerun it moved forward again. The break totals on the dashboard match a separate calculation from the source files.
+
+Viewers query with their own permissions, so the gold-only grants below still apply. There's no refresh schedule and the warehouse stops after 10 idle minutes, so nobody looking means nothing running.
 
 ## Governance
 
