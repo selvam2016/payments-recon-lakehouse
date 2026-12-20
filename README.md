@@ -4,9 +4,11 @@ A payments company has three records of the same money: what the gateway authori
 
 PayFlow is fictional and the data is synthetic. The pipeline is real: it runs on Databricks Free Edition and costs nothing.
 
-![Finance dashboard, dev data](project-docs/images/dashboard.png)
+![Architecture: sources, landing volume, bronze, silver, gold, quality gate, finance dashboard](project-docs/images/architecture.png)
 
-Result for 1 to 17 December 2026 (30,761 payments):
+## Result
+
+1 to 17 December 2026, 30,761 payments:
 
 | Outcome | Payments | Value in question (₹) |
 | --- | ---: | ---: |
@@ -19,33 +21,9 @@ Result for 1 to 17 December 2026 (30,761 payments):
 
 The generator that writes the data also writes the right answer for every payment, so I can check the result and not just that the job went green. The counts above equal that ground truth in dev and prod, and a CI test compares it payment by payment on a smaller run.
 
-## Architecture
+![Finance dashboard, dev data](project-docs/images/dashboard.png)
 
-```mermaid
-flowchart TB
-  gen["Generator on my laptop<br/>gateway, bank, ledger, merchant files"]
-  subgraph databricks["Databricks Free Edition"]
-    land[("Landing volume")]
-    bronze[("Bronze<br/>raw rows, bad ones flagged")]
-    silver[("Silver<br/>typed, deduped, SCD2")]
-    gold[("Gold<br/>star schema, recon results")]
-    dq{"Data quality<br/>checks"}
-    ops[("Ops<br/>run log, check results")]
-    pub[("Published views<br/>only dates that passed")]
-  end
-  dash["Finance dashboard"]
-  mail["Failure email"]
-
-  gen -->|"upload"| land
-  land -->|"Auto Loader"| bronze
-  bronze -->|"stream + MERGE"| silver
-  silver -->|"one run per as-of date"| gold
-  gold --> dq
-  dq -->|"every result"| ops
-  dq -->|"passed"| pub
-  dq -->|"critical failure"| mail
-  pub --> dash
-```
+## Sources and flow
 
 | Source | Format | Arrives |
 | --- | --- | --- |
