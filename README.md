@@ -136,21 +136,18 @@ Keys are enforced by the writes and the checks, not by the database. Grain of ev
 
 ## Design decisions
 
-**A late bank file must not create false breaks or count twice.** The file for day D is due on D+1 but can come 3 days later. Each run re-checks the last 4 payment dates, and only counts bank lines that had arrived by the run's date. After that the outcome is final. I rejected checking each day once (every late file would stay a break) and re-checking everything daily (cost grows forever).
+| Decision | Why | Rejected |
+| --- | --- | --- |
+| Each run re-checks the last 4 payment dates | A bank file can come 3 days late and must not leave false breaks | Checking once; re-checking everything daily |
+| A resolved break gets a new row | Finance can see it was missing on the 12th and settled on the 13th | Updating the old row |
+| Match on payment id, then rupees within 0.01 | Bank and ledger are both in INR, so anything above a paisa is a real difference | Comparing original currencies |
+| Ledger changes applied by commit time, deletes kept as tombstones | One file can insert, correct and post the same entry | Arrival order; hard deletes |
+| Only wrong numbers fail the job, the rest warns | A late bank file is normal and shouldn't send an email | Failing on every check |
+| The dashboard reads published results only | A day that failed its checks never reaches finance | Reading the latest run |
+| Simulated ledger feed in AWS DMS format | Enough to test ordering, updates and deletes | A live database with log-based CDC |
+| Plain PySpark on Lakeflow Jobs | I wanted to write and test the MERGE logic; it's all one workspace | Declarative pipelines, Airflow |
 
-**A resolved break gets a new row, the old one stays.** If a payment was missing on the 12th and settled on the 13th, finance can see both. A rerun replaces only its own date with `replaceWhere`. Updating in place would be a smaller table with no history.
-
-**Match on payment id, then on rupees within 0.01.** The comparison is bank INR against ledger INR, so a dollar payment needs no rate from me. Anything above one paisa is a real difference, including a wrong FX rate.
-
-**Ledger changes are applied by commit time, not by arrival.** One file can insert, correct and post the same entry. I keep the last change per entry, and MERGE only applies it if it's newer than what's stored. Deletes stay as tombstones; a hard delete would let an older change bring the row back.
-
-**Only broken numbers stop the report.** Wrong keys, or a payment lost in a join, fail the job. A late bank file or a double booking only warns. The check I trust most is the balance: every payment in the window has exactly one result. A join that drops rows passes every column check and fails this one.
-
-**Finance reads published results, never the latest run.** The recon writes before the checks run, so a bad day would be visible for a while. The dashboard views stop at the last date that passed.
-
-**The ledger feed is simulated.** The generator writes change files in the shape AWS DMS produces. That's enough to test ordering, updates and deletes. Real log-based CDC would add a live database, log retention and slot handling, and a delay to monitor.
-
-**Plain PySpark on Lakeflow Jobs.** Declarative pipelines would hide the MERGE logic I wanted to write and test. Airflow makes sense when several systems have to be coordinated; everything here is in one workspace.
+The reasoning behind each one is in [pipeline.md](project-docs/pipeline.md#design-decisions).
 
 ## Running it
 

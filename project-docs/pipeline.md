@@ -2,6 +2,7 @@
 
 The detail behind the [README](../README.md): what each layer does, the rules it follows and why. File paths are from the repo root.
 
+- [Design decisions](#design-decisions)
 - [Generating data](#generating-data)
 - [Bronze](#bronze)
 - [Silver](#silver)
@@ -12,6 +13,24 @@ The detail behind the [README](../README.md): what each layer does, the rules it
 - [Governance](#governance)
 - [Running the jobs by hand](#running-the-jobs-by-hand)
 - [How a change reaches prod](#how-a-change-reaches-prod)
+
+## Design decisions
+
+**A late bank file must not create false breaks or count twice.** The file for day D is due on D+1 but can come 3 days later. Each run re-checks the last 4 payment dates, and only counts bank lines that had arrived by the run's date. After that the outcome is final. I rejected checking each day once (every late file would stay a break) and re-checking everything daily (cost grows forever).
+
+**A resolved break gets a new row, the old one stays.** If a payment was missing on the 12th and settled on the 13th, finance can see both. A rerun replaces only its own date with `replaceWhere`. Updating in place would be a smaller table with no history.
+
+**Match on payment id, then on rupees within 0.01.** The comparison is bank INR against ledger INR, so a dollar payment needs no rate from me. Anything above one paisa is a real difference, including a wrong FX rate.
+
+**Ledger changes are applied by commit time, not by arrival.** One file can insert, correct and post the same entry. I keep the last change per entry, and MERGE only applies it if it's newer than what's stored. Deletes stay as tombstones; a hard delete would let an older change bring the row back.
+
+**Only broken numbers stop the report.** Wrong keys, or a payment lost in a join, fail the job. A late bank file or a double booking only warns. The check I trust most is the balance: every payment in the window has exactly one result. A join that drops rows passes every column check and fails this one.
+
+**Finance reads published results, never the latest run.** The recon writes before the checks run, so a bad day would be visible for a while. The dashboard views stop at the last date that passed.
+
+**The ledger feed is simulated.** The generator writes change files in the shape AWS DMS produces. That's enough to test ordering, updates and deletes. Real log-based CDC would add a live database, log retention and slot handling, and a delay to monitor.
+
+**Plain PySpark on Lakeflow Jobs.** Declarative pipelines would hide the MERGE logic I wanted to write and test. Airflow makes sense when several systems have to be coordinated; everything here is in one workspace.
 
 ## Generating data
 
