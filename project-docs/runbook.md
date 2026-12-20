@@ -32,7 +32,7 @@ Rolling back: check out the last good commit on a branch, revert the bad commit 
 
 ## Daily run failed
 
-1. Read the failure email and open the run: which task is red (bronze, silver or gold)?
+1. Read the failure emails. There are two: the layer job's names the failed task, the daily job's only says which layer. Open the layer job's run.
 2. `ops.job_run` has the error class per task. For gold, `ops.dq_result` shows which check failed and up to 5 sample keys:
 
    ```sql

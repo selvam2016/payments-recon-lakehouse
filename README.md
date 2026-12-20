@@ -227,6 +227,8 @@ I kept this on Lakeflow Jobs rather than Airflow: everything here runs inside on
 
 The dashboard is a file in the repo (`dashboards/payflow_recon.lvdash.json`) and deploys with the bundle, so dev and prod get the same one. It shows how far results are published, whether the last run passed and the bank file came, breaks per day by type, the rupees in question, how old the breaks are, and the merchants with the most. A second page lists every break.
 
+![Dashboard on dev data](project-docs/images/dashboard.png)
+
 | View | Grain |
 | --- | --- |
 | `gold.recon_breaks` | one row per transaction that is a break in `recon_published` |
@@ -241,6 +243,10 @@ The rules live in these views, not in chart queries, so they're tested (`src/rec
 A foreign payment with no bank or ledger amount has no rupee value. It's counted separately instead of being added up as if dollars were rupees. Late settled isn't counted: the money arrived.
 
 Alerts are job email notifications. Every job mails me when it fails, and a failed critical check fails the job. A late bank file only logs a warning and shows on the dashboard: files are often 1 to 3 days late, so an email each time would teach me to ignore the emails.
+
+A failed daily run sends two emails: one from the gold job, naming the task that failed, and one from the daily job that called it. I kept both. The layer jobs also run on their own, and then theirs is the only email.
+
+I tested a red day on dev by copying one result row. The uniqueness check failed, the dashboard stayed on the day before, and after the rerun it moved forward again. The break totals on the dashboard match a separate calculation from the source files.
 
 Viewers query with their own permissions, so the gold-only grants below still apply. There's no refresh schedule and the warehouse stops after 10 idle minutes, so nobody looking means nothing running.
 
