@@ -1,0 +1,20 @@
+# The finance dashboard, kept as a file in the repo so a change to a chart goes
+# through a PR like any other change. The queries in it name no catalog; it's set
+# here, so dev and prod deploy the same file.
+#
+# It costs nothing when nobody looks: there's no refresh schedule, and the
+# warehouse stops itself after 10 idle minutes.
+resources:
+  dashboards:
+    payflow_recon:
+      display_name: PayFlow reconciliation (${bundle.target})
+      file_path: ../dashboards/payflow_recon.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${resources.schemas.gold.name}
+      # Viewers query with their own permissions, so the gold-only grants still
+      # decide what they see. With embedded credentials everyone would see what I see.
+      embed_credentials: false
+      permissions:
+        - level: CAN_READ
+          group_name: ${var.analysts_group}

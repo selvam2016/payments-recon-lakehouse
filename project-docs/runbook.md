@@ -44,6 +44,18 @@ Rolling back: check out the last good commit on a branch, revert the bad commit 
 4. Fix the cause (data or code). If code, it goes through a PR and a prod deploy first.
 5. Repair the run in the UI (Jobs & Pipelines → payflow-daily-prod → the failed run → Repair run). Only the failed task and what it skipped run again. If the repair happens on a later day and the run had no `as_of`, set `as_of` to the original day in the repair dialog.
 
+## Dashboard
+
+- **It stopped moving:** look at "Last run: data checks". Failed means a critical check stopped publishing on purpose; follow "Daily run failed". Passed but old means nobody ran the daily job.
+- **Bank file not arrived:** expect a day of "Missing in settlement". No action until the file is more than 3 days late; after that the breaks are final and someone has to ask the bank. When the file lands, the next daily run clears them.
+- **Changing a chart:** edit it in the dev workspace, pull it back into the repo and open a PR. An edit made only in the workspace is refused or lost at the next deploy.
+
+  ```
+  databricks bundle generate dashboard --resource payflow_recon -t dev -p payflow --force
+  ```
+
+- **An analyst can't see data:** they need to be in the analysts group, and the group needs "Can use" on the SQL warehouse (SQL Warehouses → Permissions). The bundle doesn't manage the warehouse, so that one is set by hand.
+
 ## Backfill a date range
 
 After a bulk upload or a fix to the recon logic:

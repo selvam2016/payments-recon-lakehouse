@@ -1,0 +1,811 @@
+{
+  "datasets": [
+    {
+      "name": "status",
+      "displayName": "Latest run",
+      "queryLines": [
+        "SELECT date_format(published_through, 'd MMM yyyy') AS published_through,\n",
+        "       CASE checks_status WHEN 'passed' THEN 'Passed' ELSE 'Failed' END\n",
+        "         || ' (' || date_format(as_of_date, 'd MMM') || ')' AS last_run,\n",
+        "       CASE bank_file WHEN 'arrived' THEN 'Arrived' WHEN 'not arrived' THEN 'Not arrived'\n",
+        "         ELSE 'Not checked' END AS bank_file\n",
+        "FROM recon_status WHERE is_latest"
+      ]
+    },
+    {
+      "name": "breaks",
+      "displayName": "Breaks",
+      "queryLines": [
+        "SELECT txn_id, business_date, merchant_id, merchant_name, break_label, value_inr,\n",
+        "       age_days, CASE WHEN is_final THEN 'Final' ELSE 'Can still change' END AS state,\n",
+        "       CASE WHEN age_days <= 3 THEN '1-3 days' WHEN age_days <= 7 THEN '4-7 days'\n",
+        "            WHEN age_days <= 14 THEN '8-14 days' ELSE '15+ days' END AS age_group\n",
+        "FROM recon_breaks"
+      ]
+    },
+    {
+      "name": "merchants",
+      "displayName": "Merchants with the most breaks",
+      "queryLines": [
+        "SELECT merchant_id, max_by(merchant_name, business_date) AS merchant_name,\n",
+        "       count(*) AS breaks, sum(value_inr) AS value_inr\n",
+        "FROM recon_breaks GROUP BY merchant_id ORDER BY breaks DESC, value_inr DESC LIMIT 15"
+      ]
+    },
+    {
+      "name": "runs",
+      "displayName": "Recent runs",
+      "queryLines": [
+        "SELECT as_of_date, checks_status, bank_file, critical_failures, warnings\n",
+        "FROM recon_status ORDER BY as_of_date DESC LIMIT 15"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## PayFlow daily reconciliation"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "subtitle",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Results up to the last day that passed every critical check. Gateway, bank and ledger compared per payment."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "published_through",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "status",
+                  "fields": [
+                    {
+                      "name": "published_through",
+                      "expression": "`published_through`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "published_through",
+                  "displayName": "Results published up to"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Results published up to"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "last_run",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "status",
+                  "fields": [
+                    {
+                      "name": "last_run",
+                      "expression": "`last_run`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "last_run",
+                  "displayName": "Last run: data checks"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Last run: data checks",
+                "showDescription": true,
+                "description": "Failed means the numbers here stop at the last good day"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "bank_file",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "status",
+                  "fields": [
+                    {
+                      "name": "bank_file",
+                      "expression": "`bank_file`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "bank_file",
+                  "displayName": "Bank file for the last run"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Bank file for the last run",
+                "showDescription": true,
+                "description": "A late file shows up as Missing in settlement until it lands"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "break_count",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "count(txn_id)",
+                      "expression": "COUNT(`txn_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "count(txn_id)",
+                  "displayName": "Breaks"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Breaks"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "break_value",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "sum(value_inr)",
+                      "expression": "SUM(`value_inr`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(value_inr)",
+                  "displayName": "Value in question",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "INR",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Value in question",
+                "showDescription": true,
+                "description": "Mismatch: the difference only. Duplicate: each extra copy. Missing: the whole payment"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "no_value",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "countif(no_value)",
+                      "expression": "COUNT_IF(`value_inr` IS NULL)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countif(no_value)",
+                  "displayName": "Breaks without an INR value"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Breaks without an INR value",
+                "showDescription": true,
+                "description": "Foreign payments with no bank or ledger amount; not in the value"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 5,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "breaks_per_day",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "business_date",
+                      "expression": "`business_date`"
+                    },
+                    {
+                      "name": "break_label",
+                      "expression": "`break_label`"
+                    },
+                    {
+                      "name": "count(txn_id)",
+                      "expression": "COUNT(`txn_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "business_date",
+                  "displayName": "Payment date",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "count(txn_id)",
+                  "displayName": "Breaks",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "break_label",
+                  "displayName": "Break type",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Duplicate",
+                        "color": "#257de0"
+                      },
+                      {
+                        "value": "Missing in ledger",
+                        "color": "#f47230"
+                      },
+                      {
+                        "value": "Missing in settlement",
+                        "color": "#00b894"
+                      },
+                      {
+                        "value": "Amount mismatch",
+                        "color": "#f2a600"
+                      },
+                      {
+                        "value": "Missing in gateway",
+                        "color": "#ee7fac"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Breaks per payment date"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "value_by_type",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "break_label",
+                      "expression": "`break_label`"
+                    },
+                    {
+                      "name": "sum(value_inr)",
+                      "expression": "SUM(`value_inr`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(value_inr)",
+                  "displayName": "Value in question (INR)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "INR",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "break_label",
+                  "displayName": "Break type",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Value in question by type"
+              },
+              "mark": {
+                "colors": [
+                  "#257de0"
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "breaks_by_age",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "age_group",
+                      "expression": "`age_group`"
+                    },
+                    {
+                      "name": "count(txn_id)",
+                      "expression": "COUNT(`txn_id`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "age_group",
+                  "displayName": "Days since the payment",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "1-3 days",
+                        "4-7 days",
+                        "8-14 days",
+                        "15+ days"
+                      ]
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "count(txn_id)",
+                  "displayName": "Breaks",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Age of breaks",
+                "showDescription": true,
+                "description": "1-3 days can still change; after that the result is final"
+              },
+              "mark": {
+                "colors": [
+                  "#257de0"
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 14,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "merchants_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "merchants",
+                  "fields": [
+                    {
+                      "name": "merchant_id",
+                      "expression": "`merchant_id`"
+                    },
+                    {
+                      "name": "merchant_name",
+                      "expression": "`merchant_name`"
+                    },
+                    {
+                      "name": "breaks",
+                      "expression": "`breaks`"
+                    },
+                    {
+                      "name": "value_inr",
+                      "expression": "`value_inr`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "merchant_id",
+                    "displayName": "Merchant"
+                  },
+                  {
+                    "fieldName": "merchant_name",
+                    "displayName": "Name"
+                  },
+                  {
+                    "fieldName": "breaks",
+                    "displayName": "Breaks"
+                  },
+                  {
+                    "fieldName": "value_inr",
+                    "displayName": "Value (INR)"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Merchants with the most breaks"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 3,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "runs_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "as_of_date",
+                      "expression": "`as_of_date`"
+                    },
+                    {
+                      "name": "checks_status",
+                      "expression": "`checks_status`"
+                    },
+                    {
+                      "name": "bank_file",
+                      "expression": "`bank_file`"
+                    },
+                    {
+                      "name": "critical_failures",
+                      "expression": "`critical_failures`"
+                    },
+                    {
+                      "name": "warnings",
+                      "expression": "`warnings`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "as_of_date",
+                    "displayName": "Run for"
+                  },
+                  {
+                    "fieldName": "checks_status",
+                    "displayName": "Checks"
+                  },
+                  {
+                    "fieldName": "bank_file",
+                    "displayName": "Bank file"
+                  },
+                  {
+                    "fieldName": "critical_failures",
+                    "displayName": "Critical failures"
+                  },
+                  {
+                    "fieldName": "warnings",
+                    "displayName": "Warnings"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Recent runs"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 20,
+            "width": 3,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "name": "break_list",
+      "displayName": "Break list",
+      "layout": [
+        {
+          "widget": {
+            "name": "breaks_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "breaks",
+                  "fields": [
+                    {
+                      "name": "business_date",
+                      "expression": "`business_date`"
+                    },
+                    {
+                      "name": "txn_id",
+                      "expression": "`txn_id`"
+                    },
+                    {
+                      "name": "merchant_name",
+                      "expression": "`merchant_name`"
+                    },
+                    {
+                      "name": "break_label",
+                      "expression": "`break_label`"
+                    },
+                    {
+                      "name": "value_inr",
+                      "expression": "`value_inr`"
+                    },
+                    {
+                      "name": "age_days",
+                      "expression": "`age_days`"
+                    },
+                    {
+                      "name": "state",
+                      "expression": "`state`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "business_date",
+                    "displayName": "Payment date"
+                  },
+                  {
+                    "fieldName": "txn_id",
+                    "displayName": "Transaction"
+                  },
+                  {
+                    "fieldName": "merchant_name",
+                    "displayName": "Merchant"
+                  },
+                  {
+                    "fieldName": "break_label",
+                    "displayName": "Break"
+                  },
+                  {
+                    "fieldName": "value_inr",
+                    "displayName": "Value (INR)"
+                  },
+                  {
+                    "fieldName": "age_days",
+                    "displayName": "Age (days)"
+                  },
+                  {
+                    "fieldName": "state",
+                    "displayName": "State"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Every break"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 16
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}
